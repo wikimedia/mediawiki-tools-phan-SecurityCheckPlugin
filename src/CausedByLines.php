@@ -9,9 +9,8 @@ use Phan\Language\Element\FunctionInterface;
  * Value object used to store caused-by lines.
  */
 class CausedByLines {
-	private const MAX_LINES_PER_ISSUE = 80;
-	// XXX Hack: Enforce a hard limit, or things may explode
-	private const LINES_HARD_LIMIT = 100;
+	// Enforce a hard limit to handle complex graphs and accidental blowups
+	private const LINES_HARD_LIMIT = 500;
 
 	/**
 	 * Note: the links are nullable for performance.
@@ -550,10 +549,6 @@ class CausedByLines {
 	/**
 	 * Return a truncated, stringified representation of these lines to be used when reporting issues.
 	 *
-	 * @todo Perhaps this should include the first and last X lines, not the first 2X. However,
-	 *   doing so would make phan emit a new issue for the same line whenever new caused-by
-	 *   lines are added to the array.
-	 *
 	 * @param Taintedness $sinkTaint Must have EXEC flags only.
 	 * @param Taintedness $exprTaint Must have normal flags only.
 	 * @param bool $isSinkError Whether this object refers to a sink (and not the expr)
@@ -564,12 +559,7 @@ class CausedByLines {
 			return '';
 		}
 
-		if ( count( $filteredLines ) <= self::MAX_LINES_PER_ISSUE ) {
-			$linesPart = implode( '; ', $filteredLines );
-		} else {
-			$linesPart = implode( '; ', array_slice( $filteredLines, 0, self::MAX_LINES_PER_ISSUE ) ) . '; ...';
-		}
-		return ' (Caused by: ' . $linesPart . ')';
+		return ' (Caused by: ' . implode( '; ', $filteredLines ) . ')';
 	}
 
 	/**
