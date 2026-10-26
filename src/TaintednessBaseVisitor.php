@@ -866,17 +866,14 @@ trait TaintednessBaseVisitor {
 
 	/**
 	 * Give an AST node, find its taint. This always returns a copy.
-	 *
-	 * @param Node $node
-	 * @suppress PhanUndeclaredProperty
 	 */
 	protected function getTaintednessNode( Node $node ): TaintednessWithError {
-		// Performance: use isset(), not property_exists()
-		if ( isset( $node->taint ) ) {
+		$cachedData = TaintednessVisitor::getCachedData( $node );
+		if ( $cachedData ) {
 			// Return cached result. Cache hit ratio should ideally be 100%, because we should never have to retrieve
 			// the taintedness of a node without having analyzed it first. For now the ratio is lower because
 			// we don't cache the result of cheap nodes.
-			return $node->taint;
+			return $cachedData;
 		}
 		// TODO This might just a return a default if no cached data.
 

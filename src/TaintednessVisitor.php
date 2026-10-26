@@ -26,6 +26,7 @@ use Phan\Language\Type;
 use Phan\Language\Type\FunctionLikeDeclarationType;
 use Phan\Language\Type\StdClassShapeType;
 use Phan\PluginV3\PluginAwarePostAnalysisVisitor;
+use WeakMap;
 
 /**
  * This class visits all the nodes in the ast. It has two jobs:
@@ -117,6 +118,11 @@ class TaintednessVisitor extends PluginAwarePostAnalysisVisitor {
 	/** @var TaintednessWithError|null */
 	private $curTaintWithError;
 
+	/**
+	 * @var WeakMap<Node,TaintednessWithError>|null Cached taintedness data for AST nodes.
+	 */
+	private static ?WeakMap $nodeTaintCache = null;
+
 	public function analyzeNodeAndGetTaintedness( Node $node ): TaintednessWithError {
 		assert(
 			!isset( self::INAPPLICABLE_NODES[$node->kind] ),
@@ -136,8 +142,15 @@ class TaintednessVisitor extends PluginAwarePostAnalysisVisitor {
 	 *  - Might be needed from another node (via getTaintednessNode)
 	 */
 	private function setCachedData( Node $node ): void {
-		// @phan-suppress-next-line PhanUndeclaredProperty
-		$node->taint = $this->curTaintWithError;
+		self::$nodeTaintCache ??= new WeakMap();
+		self::$nodeTaintCache[$node] = $this->curTaintWithError;
+	}
+
+	/**
+	 * Get the cached taintedness data for $node, or null if not set.
+	 */
+	public static function getCachedData( Node $node ): ?TaintednessWithError {
+		return self::$nodeTaintCache[$node] ?? null;
 	}
 
 	/**
