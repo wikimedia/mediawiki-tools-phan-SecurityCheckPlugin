@@ -554,19 +554,34 @@ class CausedByLines {
 	 * @param bool $isSinkError Whether this object refers to a sink (and not the expr)
 	 */
 	public function toStringForIssue( Taintedness $sinkTaint, Taintedness $exprTaint, bool $isSinkError ): string {
-		$filteredLines = $this->getRelevantLinesForTaintedness( $sinkTaint, $exprTaint, $isSinkError );
-		if ( !$filteredLines ) {
+		$filteredSteps = $this->getRelevantLinesForTaintedness( $sinkTaint, $exprTaint, $isSinkError );
+		if ( !$filteredSteps ) {
 			return '';
 		}
 
-		return ' (Caused by: ' . implode( '; ', $filteredLines ) . ')';
+		// Find the lines with more than one step, so that these steps can be told apart in the output.
+		$stepsByLine = [];
+		foreach ( $filteredSteps as $step ) {
+			$locationKey = $step->getLocationKey();
+			if ( $locationKey !== null ) {
+				$stepsByLine[$locationKey][spl_object_id( $step )] = true;
+			}
+		}
+		$renderedSteps = [];
+		foreach ( $filteredSteps as $step ) {
+			$locationKey = $step->getLocationKey();
+			$lineIsShared = $locationKey !== null && count( $stepsByLine[$locationKey] ) > 1;
+			$renderedSteps[] = $step->toStringForIssue( $lineIsShared );
+		}
+
+		return ' (Caused by: ' . implode( '; ', $renderedSteps ) . ')';
 	}
 
 	/**
 	 * @param Taintedness $sinkTaint With EXEC flags only.
 	 * @param Taintedness $exprTaint With normal flags only.
 	 * @param bool $isSinkError
-	 * @return string[]
+	 * @return CausedByStep[]
 	 */
 	private function getRelevantLinesForTaintedness(
 		Taintedness $sinkTaint,
@@ -579,7 +594,7 @@ class CausedByLines {
 				? Taintedness::intersectForSink( $lineTaint->asYesToExecTaint(), $exprTaint )
 				: Taintedness::intersectForSink( $sinkTaint, $lineTaint );
 			if ( !$intersection->isSafe() ) {
-				$ret[] = $lineStep->toStringForIssue();
+				$ret[] = $lineStep;
 			}
 		}
 		return $ret;

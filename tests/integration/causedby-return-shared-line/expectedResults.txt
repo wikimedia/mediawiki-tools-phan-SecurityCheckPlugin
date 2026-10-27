@@ -1,0 +1,2 @@
+integration/causedby-return-shared-line/test.php:9 SecurityCheck-XSS Echoing expression that was not html escaped (Caused by: integration/causedby-return-shared-line/test.php +7; integration/causedby-return-shared-line/test.php +6)
+integration/causedby-return-shared-line/test.php:18 SecurityCheck-XSS Echoing expression that was not html escaped (Caused by: integration/causedby-return-shared-line/test.php +16 (return); integration/causedby-return-shared-line/test.php +16 (argument #1 to writeUnsafeByRef(), by reference); integration/causedby-return-shared-line/test.php +12)

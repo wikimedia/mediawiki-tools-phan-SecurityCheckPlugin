@@ -1,1 +1,1 @@
-integration/hookregistration-closure/test.php:26 SecurityCheck-XSS Echoing expression that was not html escaped (Caused by: integration/hookregistration-closure/test.php +25; integration/hookregistration-closure/test.php +8)
+integration/hookregistration-closure/test.php:26 SecurityCheck-XSS Echoing expression that was not html escaped (Caused by: integration/hookregistration-closure/test.php +25 (argument #1 to closure, by reference); integration/hookregistration-closure/test.php +8)
