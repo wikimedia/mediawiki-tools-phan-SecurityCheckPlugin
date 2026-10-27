@@ -45,7 +45,7 @@ class FunctionCausedByLines {
 	}
 
 	/**
-	 * @param string[] $lines
+	 * @param CausedByStep[] $lines
 	 * @param Taintedness $taint
 	 * @param ?MethodLinks $links
 	 */
@@ -63,7 +63,7 @@ class FunctionCausedByLines {
 
 	/**
 	 * @param int $param
-	 * @param string[] $lines
+	 * @param CausedByStep[] $lines
 	 * @param Taintedness $taint
 	 */
 	public function withAddedParamSinkLines( int $param, array $lines, Taintedness $taint ): self {
@@ -78,7 +78,7 @@ class FunctionCausedByLines {
 
 	/**
 	 * @param int $param
-	 * @param string[] $lines
+	 * @param CausedByStep[] $lines
 	 * @param Taintedness $taint
 	 * @param ?MethodLinks $links
 	 */
@@ -126,7 +126,7 @@ class FunctionCausedByLines {
 
 	/**
 	 * @param int $param
-	 * @param string[] $lines
+	 * @param CausedByStep[] $lines
 	 * @param Taintedness $taint
 	 */
 	public function withAddedVariadicParamSinkLines(
@@ -146,7 +146,7 @@ class FunctionCausedByLines {
 
 	/**
 	 * @param int $param
-	 * @param string[] $lines
+	 * @param CausedByStep[] $lines
 	 * @param Taintedness $taint
 	 * @param ?MethodLinks $links
 	 */

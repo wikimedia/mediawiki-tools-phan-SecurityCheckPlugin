@@ -91,7 +91,7 @@ trait TaintednessBaseVisitor {
 
 	/**
 	 * @param FunctionInterface $func
-	 * @param Context|string|null $reason To override the caused-by line
+	 * @param Context|CausedByStep|null $reason To override the caused-by line
 	 * @param FunctionTaintedness $addedTaint
 	 * @param FunctionTaintedness $allNewTaint
 	 * @param MethodLinks|null $returnLinks NOTE: These are only used for preserved params, since for sink params
@@ -99,19 +99,19 @@ trait TaintednessBaseVisitor {
 	 */
 	private function maybeAddFuncError(
 		FunctionInterface $func,
-		Context|string|null $reason,
+		Context|CausedByStep|null $reason,
 		FunctionTaintedness $addedTaint,
 		FunctionTaintedness $allNewTaint,
 		?MethodLinks $returnLinks = null
 	): void {
-		if ( !is_string( $reason ) ) {
-			$newErrors = [ $this->dbgInfo( $reason ?? $this->context ) ];
-		} else {
+		if ( $reason instanceof CausedByStep ) {
 			$newErrors = [ $reason ];
+		} else {
+			$newErrors = [ $this->getCausedByStep( $reason ) ];
 		}
 		if ( $this->overrideContext && !( $this->isHook ?? false ) ) {
 			// @phan-suppress-previous-line PhanUndeclaredProperty
-			$newErrors[] = $this->dbgInfo( $this->overrideContext );
+			$newErrors[] = $this->getCausedByStep( $this->overrideContext );
 		}
 
 		$hasReturnLinks = $returnLinks && !$returnLinks->isEmpty();
@@ -206,7 +206,7 @@ trait TaintednessBaseVisitor {
 	 * @param Taintedness $taintedness
 	 * @param MethodLinks|null $links
 	 * @param string|null $reason To override the caused by line
-	 * @return string[]
+	 * @return CausedByStep[]
 	 */
 	private function getCausedByLinesToAdd(
 		Taintedness $taintedness,
@@ -218,10 +218,10 @@ trait TaintednessBaseVisitor {
 			return [];
 		}
 
-		$newErrors = $reason !== null ? [ $reason ] : [ $this->dbgInfo() ];
+		$newErrors = $reason !== null ? [ CausedByStep::newDescription( $reason ) ] : [ $this->getCausedByStep() ];
 		if ( $this->overrideContext && !( $this->isHook ?? false ) ) {
 			// @phan-suppress-previous-line PhanUndeclaredProperty
-			$newErrors[] = $this->dbgInfo( $this->overrideContext );
+			$newErrors[] = $this->getCausedByStep( $this->overrideContext );
 		}
 		return $newErrors;
 	}
@@ -438,7 +438,7 @@ trait TaintednessBaseVisitor {
 					[ $taint, $methodLinks ] = $taintData;
 					self::doSetFuncTaint( $func, $taint );
 					// TODO Make this more granular if possible
-					$errorDesc = 'annotations in ' . $trialFunc->getFQSEN()->__toString();
+					$errorDesc = CausedByStep::newAnnotations( $trialFunc->getFQSEN()->__toString() );
 					$this->maybeAddFuncError( $func, $errorDesc, $taint, $taint, $methodLinks );
 					return $taint;
 				}
@@ -450,7 +450,8 @@ trait TaintednessBaseVisitor {
 				self::doSetFuncTaint( $func, $taint );
 				if ( !$func->isPHPInternal() ) {
 					// Caused-by lines are presumably unnecessary for PHP internal stuff.
-					$this->maybeAddFuncError( $func, "Builtin-$trialFuncName", $taint, $taint );
+					$errorDesc = CausedByStep::newBuiltin( (string)$trialFuncName );
+					$this->maybeAddFuncError( $func, $errorDesc, $taint, $taint );
 				}
 				return $taint;
 			}
@@ -1136,7 +1137,17 @@ trait TaintednessBaseVisitor {
 	}
 
 	/**
-	 * Get the current filename and line.
+	 * Get the caused-by step for the current file and line.
+	 *
+	 * @param Context|null $context Use this context instead of the current one
+	 */
+	protected function getCausedByStep( ?Context $context = null ): CausedByStep {
+		$ctx = $context ?: $this->context;
+		return CausedByStep::newLocation( $ctx->getFile(), $ctx->getLineNumberStart() );
+	}
+
+	/**
+	 * Get the current filename and line, for debug output.
 	 *
 	 * @param Context|null $context Override the context to make debug info for
 	 * @return string path/to/file +linenumber

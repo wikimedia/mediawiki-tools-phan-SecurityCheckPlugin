@@ -240,7 +240,7 @@ class MediaWikiSecurityCheckPlugin extends SecurityCheckPlugin {
 		$adjustedTaint = Taintedness::newFromShape( [], $sqlExecKeysTaint );
 
 		$curErrorLines = $paramSinkError->toLinesArray();
-		assert( count( $curErrorLines ) === 1 && str_starts_with( $curErrorLines[0], 'Builtin' ) );
+		assert( count( $curErrorLines ) === 1 && $curErrorLines[0]->isBuiltin() );
 		$adjustedError = CausedByLines::emptySingleton()
 			->withAddedLines( $curErrorLines, $adjustedTaint->asExecToYesTaint() );
 

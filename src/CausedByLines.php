@@ -15,8 +15,7 @@ class CausedByLines {
 
 	/**
 	 * Note: the links are nullable for performance.
-	 * @var array<array<Taintedness|string|MethodLinks|null>>
-	 * @phan-var list<array{0:Taintedness,1:string,2:?MethodLinks}>
+	 * @var list<array{0:Taintedness,1:CausedByStep,2:MethodLinks|null}>
 	 */
 	private $lines = [];
 
@@ -30,7 +29,7 @@ class CausedByLines {
 
 	/**
 	 * Adds the given lines to this object. For assignment statements, use {@see self::withAddedAssignmentLines}
-	 * @param string[] $lines
+	 * @param CausedByStep[] $lines
 	 * @param Taintedness $taintedness
 	 * @param MethodLinks|null $links
 	 */
@@ -80,7 +79,7 @@ class CausedByLines {
 	 * statement.
 	 *
 	 * @param CausedByLines $rightLines For the RHS expression
-	 * @param string[] $lines
+	 * @param CausedByStep[] $lines
 	 * @param Taintedness $taintedness
 	 * @param MethodLinks|null $links
 	 */
@@ -518,10 +517,8 @@ class CausedByLines {
 	 * the starting index of the subset in the $haystack array. If the subset occurs multiple
 	 * times, this will just find the first one.
 	 *
-	 * @param array[] $haystack
-	 * @phan-param list<array{0:Taintedness,1:string,2:?MethodLinks}> $haystack
-	 * @param array[] $needle
-	 * @phan-param list<array{0:Taintedness,1:string,2:?MethodLinks}> $needle
+	 * @param list<array{0:Taintedness,1:CausedByStep,2:MethodLinks|null}> $haystack
+	 * @param list<array{0:Taintedness,1:CausedByStep,2:MethodLinks|null}> $needle
 	 * @return false|int False if not a subset, the starting index if it is.
 	 * @note Use strict comparisons with the return value!
 	 */
@@ -587,12 +584,12 @@ class CausedByLines {
 		bool $isSinkError
 	): array {
 		$ret = [];
-		foreach ( $this->lines as [ $lineTaint, $lineText ] ) {
+		foreach ( $this->lines as [ $lineTaint, $lineStep ] ) {
 			$intersection = $isSinkError
 				? Taintedness::intersectForSink( $lineTaint->asYesToExecTaint(), $exprTaint )
 				: Taintedness::intersectForSink( $sinkTaint, $lineTaint );
 			if ( !$intersection->isSafe() ) {
-				$ret[] = $lineText;
+				$ret[] = $lineStep->toStringForIssue();
 			}
 		}
 		return $ret;
@@ -603,8 +600,7 @@ class CausedByLines {
 	}
 
 	/**
-	 * @return string[]
-	 * @suppress PhanUnreferencedPublicMethod
+	 * @return CausedByStep[]
 	 */
 	public function toLinesArray(): array {
 		return array_column( $this->lines, 1 );
@@ -619,8 +615,8 @@ class CausedByLines {
 			return '(empty)';
 		}
 		$r = [];
-		foreach ( $this->lines as [ $t, $line, $links ] ) {
-			$r[] = "\t[\n\t\tT: " . $t->toShortString() . "\n\t\tL: " . $line . "\n\t\tLinks: " .
+		foreach ( $this->lines as [ $t, $step, $links ] ) {
+			$r[] = "\t[\n\t\tT: " . $t->toShortString() . "\n\t\tS: " . $step->toDebugString() . "\n\t\tLinks: " .
 				( $links ? $links->toString( "\t\t" ) : 'none' ) . "\n\t]";
 		}
 		return "[\n" . implode( ",\n", $r ) . "\n]";
