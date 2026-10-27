@@ -264,7 +264,11 @@ class TaintednessAssignVisitor extends PluginAwareBaseAnalysisVisitor {
 			$this->mergeTaintDependencies( $globalVarObj, $newGlobalLinks, $overrideGlobalLinks );
 		}
 
-		$curLineCausedBy = $this->getCausedByLinesToAdd( $this->errorTaint, $this->errorLinks );
+		$curLineCausedBy = $this->getCausedByLinesToAdd(
+			$this->errorTaint,
+			$this->errorLinks,
+			CausedByStep::ROLE_ASSIGNMENT,
+		);
 		if ( $this->dimDepth > 0 ) {
 			$curError = self::getCausedByRaw( $variableObj ) ?? CausedByLines::emptySingleton();
 			$newError = $override

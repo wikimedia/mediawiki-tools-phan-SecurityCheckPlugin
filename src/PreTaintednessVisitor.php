@@ -92,7 +92,15 @@ class PreTaintednessVisitor extends PluginAwarePreAnalysisVisitor {
 				if ( $paramLinks ) {
 					$this->mergeTaintDependencies( $promotedProps[$i], $paramLinks, false );
 				}
-				$this->addTaintError( $promotedProps[$i], $startTaint, $paramLinks );
+				$this->addTaintError(
+					$promotedProps[$i],
+					$startTaint,
+					$paramLinks,
+					null,
+					CausedByStep::ROLE_PROMOTED_PROPERTY,
+					$method,
+					$i
+				);
 			}
 		}
 

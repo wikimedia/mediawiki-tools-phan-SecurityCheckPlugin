@@ -10,6 +10,7 @@ use Phan\Exception\FQSENException;
 use Phan\Exception\IssueException;
 use Phan\Exception\NodeException;
 use Phan\Language\Context;
+use Phan\Language\Element\FunctionInterface;
 use Phan\Language\Element\TypedElementInterface;
 use Phan\Language\Element\Variable;
 use Phan\PluginV3\PluginAwareBaseAnalysisVisitor;
@@ -23,6 +24,12 @@ class TaintednessBackpropVisitor extends PluginAwareBaseAnalysisVisitor {
 	/** @var CausedByLines|null */
 	private $additionalError;
 
+	/** @var FunctionInterface|null If the sink is an argument to a call, the function that is called */
+	private $sinkCallee;
+
+	/** @var int|null If the sink is an argument to a call, the index of the argument */
+	private $sinkArgIndex;
+
 	/**
 	 * @inheritDoc
 	 */
@@ -30,11 +37,15 @@ class TaintednessBackpropVisitor extends PluginAwareBaseAnalysisVisitor {
 		CodeBase $code_base,
 		Context $context,
 		Taintedness $taintedness,
-		?CausedByLines $additionalError = null
+		?CausedByLines $additionalError = null,
+		?FunctionInterface $sinkCallee = null,
+		?int $sinkArgIndex = null
 	) {
 		parent::__construct( $code_base, $context );
 		$this->taintedness = $taintedness;
 		$this->additionalError = $additionalError;
+		$this->sinkCallee = $sinkCallee;
+		$this->sinkArgIndex = $sinkArgIndex;
 	}
 
 	/**
@@ -300,7 +311,13 @@ class TaintednessBackpropVisitor extends PluginAwareBaseAnalysisVisitor {
 	 */
 	private function doBackpropElements( ?TypedElementInterface ...$elements ): void {
 		foreach ( array_unique( array_filter( $elements ) ) as $el ) {
-			$this->markAllDependentMethodsExec( $el, $this->taintedness, $this->additionalError );
+			$this->markAllDependentMethodsExec(
+				$el,
+				$this->taintedness,
+				$this->additionalError,
+				$this->sinkCallee,
+				$this->sinkArgIndex
+			);
 		}
 	}
 }

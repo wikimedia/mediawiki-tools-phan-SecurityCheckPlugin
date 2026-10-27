@@ -222,7 +222,7 @@ class TaintednessVisitor extends PluginAwarePostAnalysisVisitor {
 				->without( SecurityCheckPlugin::UNKNOWN_TAINT );
 			$funcTaint = new FunctionTaintedness( $taintFromReturnType );
 			self::doSetFuncTaint( $func, $funcTaint );
-			$this->maybeAddFuncError( $func, null, $funcTaint, $funcTaint );
+			$this->maybeAddFuncError( $func, null, $funcTaint, $funcTaint, null, CausedByStep::ROLE_RETURN_TYPE );
 		}
 	}
 
@@ -918,9 +918,10 @@ class TaintednessVisitor extends PluginAwarePostAnalysisVisitor {
 			$newFuncTaint = self::getFuncTaint( $func );
 			assert( $newFuncTaint !== null );
 
-			$this->maybeAddFuncError( $func, null, $paramTaint->withoutPreserved(), $newFuncTaint );
+			$returnRole = CausedByStep::ROLE_RETURN;
+			$this->maybeAddFuncError( $func, null, $paramTaint->withoutPreserved(), $newFuncTaint, null, $returnRole );
 			$this->mergeFuncError( $func, $funcError, $newFuncTaint );
-			$this->maybeAddFuncError( $func, null, $paramTaint->asOnlyPreserved(), $newFuncTaint, $links );
+			$this->maybeAddFuncError( $func, null, $paramTaint->asOnlyPreserved(), $newFuncTaint, $links, $returnRole );
 		} else {
 			$this->addFuncTaint( $func, $paramTaint );
 		}
