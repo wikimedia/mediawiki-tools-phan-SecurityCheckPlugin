@@ -16,12 +16,14 @@ fi
 TESTDIR="phan-tests"
 mv ./phpunit.xml.dist phpunit-OLD.xml
 cp composer.json composer-OLD.json
+# Keep this in sync with upstream phan
+composer require -W --dev "phpunit/phpunit ^10.0"
 
 function restoreEverything() {
     rm -rf $TESTDIR ./phan .phan phpunit.xml
     mv phpunit-OLD.xml phpunit.xml.dist
     mv composer-OLD.json composer.json
-    composer dump-autoload
+    composer update
 }
 trap "restoreEverything" exit
 

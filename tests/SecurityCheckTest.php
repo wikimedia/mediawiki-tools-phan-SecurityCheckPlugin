@@ -10,6 +10,7 @@ use Phan\Language\Scope\GlobalScope;
 use Phan\Language\Type;
 use Phan\Output\Printer\PlainTextPrinter;
 use Phan\Phan;
+use PHPUnit\Framework\Attributes\DataProvider;
 use SecurityCheckPlugin\MediaWikiHooksHelper;
 use SecurityCheckPlugin\SecurityCheckPlugin;
 use SecurityCheckPlugin\TaintednessVisitor;
@@ -142,8 +143,8 @@ class SecurityCheckTest extends \PHPUnit\Framework\TestCase {
 	/**
 	 * @param string $name Test name, and name of the folder
 	 * @param string $expected Expected seccheck output for the directory
-	 * @dataProvider provideIntegrationTests
 	 */
+	#[DataProvider( 'provideIntegrationTests' )]
 	public function testIntegration( $name, $expected ) {
 		$this->checkSkipTest( $name, false );
 		$res = $this->runPhan( "integration/$name", 'integration-test-config.php' );
@@ -153,8 +154,8 @@ class SecurityCheckTest extends \PHPUnit\Framework\TestCase {
 	/**
 	 * @param string $name Test name, and name of the folder
 	 * @param string $expected Expected seccheck output for the directory
-	 * @dataProvider provideIntegrationTests
 	 */
+	#[DataProvider( 'provideIntegrationTests' )]
 	public function testIntegration_Polyfill( $name, $expected ) {
 		$this->checkSkipTest( $name, true );
 		$res = $this->runPhan( "integration/$name", 'integration-test-config.php', true );
@@ -164,8 +165,8 @@ class SecurityCheckTest extends \PHPUnit\Framework\TestCase {
 	/**
 	 * @param string $name Test name, and name of the folder
 	 * @param string $expected Expected seccheck output for the directory
-	 * @dataProvider provideAnalyzeTwiceTests
 	 */
+	#[DataProvider( 'provideAnalyzeTwiceTests' )]
 	public function testAnalyzeTwice( $name, $expected ) {
 		$this->checkSkipTest( $name, false );
 		// Note: $expected is from the analyze-twice dir, but the source files are in integration/
@@ -176,8 +177,8 @@ class SecurityCheckTest extends \PHPUnit\Framework\TestCase {
 	/**
 	 * @param string $name Test name, and name of the folder
 	 * @param string $expected Expected seccheck output for the directory
-	 * @dataProvider provideAnalyzeTwiceTests
 	 */
+	#[DataProvider( 'provideAnalyzeTwiceTests' )]
 	public function testAnalyzeTwice_Polyfill( $name, $expected ) {
 		$this->checkSkipTest( $name, true );
 		// Note: $expected is from the analyze-twice dir, but the source files are in integration/
@@ -227,8 +228,8 @@ class SecurityCheckTest extends \PHPUnit\Framework\TestCase {
 	 * @todo Temporary method until numkey propagation is fixed
 	 * @param string $name Test name, and name of the folder
 	 * @param string $expected Expected seccheck output for the directory
-	 * @dataProvider provideNumkeyTests
 	 */
+	#[DataProvider( 'provideNumkeyTests' )]
 	public function testNumkey( $name, $expected ) {
 		putenv( 'SECCHECK_NUMKEY_SPERIMENTAL=1' );
 		$res = $this->runPhan( "numkey/$name", 'integration-test-config.php' );
@@ -239,8 +240,8 @@ class SecurityCheckTest extends \PHPUnit\Framework\TestCase {
 	 * @todo Temporary method until numkey propagation is fixed
 	 * @param string $name Test name, and name of the folder
 	 * @param string $expected Expected seccheck output for the directory
-	 * @dataProvider provideNumkeyTests
 	 */
+	#[DataProvider( 'provideNumkeyTests' )]
 	public function testNumkey_Polyfill( $name, $expected ) {
 		putenv( 'SECCHECK_NUMKEY_SPERIMENTAL=1' );
 		$res = $this->runPhan( "numkey/$name", 'integration-test-config.php', true );
@@ -254,8 +255,8 @@ class SecurityCheckTest extends \PHPUnit\Framework\TestCase {
 	/**
 	 * @param string $name Test name, and name of the folder
 	 * @param string $expected Expected seccheck output for the directory
-	 * @dataProvider providePhanInteractionTests
 	 */
+	#[DataProvider( 'providePhanInteractionTests' )]
 	public function testPhanInteraction( string $name, string $expected ) {
 		$this->checkSkipTest( $name, false );
 		$res = $this->runPhan( "phan-interaction/$name", 'phan-interaction-test-config.php' );
@@ -265,8 +266,8 @@ class SecurityCheckTest extends \PHPUnit\Framework\TestCase {
 	/**
 	 * @param string $name Test name, and name of the folder
 	 * @param string $expected Expected seccheck output for the directory
-	 * @dataProvider providePhanInteractionTests
 	 */
+	#[DataProvider( 'providePhanInteractionTests' )]
 	public function testPhanInteraction_Polyfill( string $name, string $expected ) {
 		$this->checkSkipTest( $name, true );
 		$res = $this->runPhan( "phan-interaction/$name", 'phan-interaction-test-config.php', true );
@@ -318,9 +319,7 @@ class SecurityCheckTest extends \PHPUnit\Framework\TestCase {
 		}
 	}
 
-	/**
-	 * @dataProvider provideInapplicableNodesWithoutVisitor
-	 */
+	#[DataProvider( 'provideInapplicableNodesWithoutVisitor' )]
 	public function testInapplicableNodesWithoutVisitor( int $kind ): void {
 		$methodName = Element::VISIT_LOOKUP_TABLE[$kind];
 		$reflMethod = new ReflectionMethod( TaintednessVisitor::class, $methodName );
@@ -333,9 +332,7 @@ class SecurityCheckTest extends \PHPUnit\Framework\TestCase {
 		}
 	}
 
-	/**
-	 * @dataProvider provideInapplicableNodesWithVisitor
-	 */
+	#[DataProvider( 'provideInapplicableNodesWithVisitor' )]
 	public function testInapplicableNodesWithVisitor( int $kind ): void {
 		$methodName = Element::VISIT_LOOKUP_TABLE[$kind];
 		$reflMethod = new ReflectionMethod( TaintednessVisitor::class, $methodName );
