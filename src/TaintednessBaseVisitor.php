@@ -2171,7 +2171,9 @@ trait TaintednessBaseVisitor {
 			$curCallLine = $this->getCausedByLinesToAdd( $curLineErrorTaint, null );
 			$curAddedError = $argError->asPreservedForArgument( $paramPreservedTaint )
 				->withAddedLines( $curCallLine, $curLineErrorTaint )
-				->asMergedWith( $refError->asPreservedForParameter( $argTaint, $refLinks, $func, $paramIdx ) );
+				->asMergedWith(
+					$refError->asPreservedForParameter( $argTaint, $argTaintFull->getMethodLinks(), $func, $paramIdx )
+				);
 			$addedError = $addedError->asMergedWith( $curAddedError );
 		}
 
