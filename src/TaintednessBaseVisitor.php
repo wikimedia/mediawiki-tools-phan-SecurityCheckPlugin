@@ -2273,6 +2273,7 @@ trait TaintednessBaseVisitor {
 			$addedError = $addedError->withAddedLines( $refCallLine, $refTaint );
 		}
 
+		$refErrorIsMerged = false;
 		foreach ( $linkedParameters as $paramIdx ) {
 			if ( !isset( $arguments[$paramIdx] ) || !$arguments[$paramIdx] instanceof Node ) {
 				// Optional parameter not passed here, or untainted literal.
@@ -2302,9 +2303,15 @@ trait TaintednessBaseVisitor {
 					$refError->asPreservedForParameter( $argTaint, $argTaintFull->getMethodLinks(), $func, $paramIdx )
 				);
 			$addedError = $addedError->asMergedWith( $curAddedError );
+			if ( $paramIdx === $refArgIndex ) {
+				$refErrorIsMerged = true;
+			}
 		}
 
-		$newAddedError = $addedError->asMergedWith( $refError );
+		// If the by-ref parameter is linked to itself, $addedError already has the lines of $refError that apply to
+		// the argument, with the taintedness and links of the argument. Do not merge $refError again, because this
+		// duplicates its lines.
+		$newAddedError = $refErrorIsMerged ? $addedError : $addedError->asMergedWith( $refError );
 		if ( $overrideTaint ) {
 			$newError = $newAddedError;
 		} else {
