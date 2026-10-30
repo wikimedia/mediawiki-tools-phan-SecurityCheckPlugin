@@ -276,7 +276,10 @@ class FunctionTaintedness {
 	public function asOnlyPreserved(): self {
 		$ret = new self( Taintedness::safeSingleton() );
 		$ret->paramPreserveTaints = $this->paramPreserveTaints;
-		$ret->variadicParamPreserveTaint = $this->variadicParamPreserveTaint;
+		if ( $this->variadicParamPreserveTaint ) {
+			$ret->variadicParamIndex = $this->variadicParamIndex;
+			$ret->variadicParamPreserveTaint = $this->variadicParamPreserveTaint;
+		}
 		return $ret;
 	}
 

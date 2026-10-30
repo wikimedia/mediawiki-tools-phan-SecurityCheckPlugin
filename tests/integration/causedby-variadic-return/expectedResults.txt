@@ -1,0 +1,3 @@
+integration/causedby-variadic-return/test.php:18 SecurityCheck-XSS Echoing expression that was not html escaped (Caused by: integration/causedby-variadic-return/test.php +7; integration/causedby-variadic-return/test.php +8)
+integration/causedby-variadic-return/test.php:19 SecurityCheck-XSS Echoing expression that was not html escaped (Caused by: integration/causedby-variadic-return/test.php +11; integration/causedby-variadic-return/test.php +12)
+integration/causedby-variadic-return/test.php:20 SecurityCheck-XSS Echoing expression that was not html escaped (Caused by: integration/causedby-variadic-return/test.php +15; integration/causedby-variadic-return/test.php +16)
