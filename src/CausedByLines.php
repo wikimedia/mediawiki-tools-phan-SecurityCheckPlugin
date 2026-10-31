@@ -136,26 +136,20 @@ class CausedByLines {
 		FunctionInterface $func,
 		int $param
 	): self {
-		if ( !$this->nodes ) {
-			return $this;
-		}
-		$ret = new self;
 		$argHasLinks = !$argLinks->isEmpty();
-		foreach ( $this->nodes as $node ) {
-			$eTaint = $node->getEntry()->taintedness;
-			$eLinks = $node->getEntry()->links;
-			if ( $eLinks ) {
+		return $this->withMappedEntries(
+			static function ( Taintedness $eTaint, ?MethodLinks $eLinks ) use (
+				$argTaint, $argLinks, $func, $param, $argHasLinks
+			): ?CausedByEntry {
+				if ( !$eLinks ) {
+					return new CausedByEntry( $eTaint, $argLinks );
+				}
 				$preservedTaint = $eLinks->asPreservedTaintednessForFuncParam( $func, $param )
 					->asTaintednessForArgument( $argTaint );
 				$newTaint = $eTaint->asMergedWith( $preservedTaint );
-				if ( $argHasLinks || !$newTaint->isSafe() ) {
-					$ret->nodes[] = new CausedByNode( $node->step, new CausedByEntry( $newTaint, $argLinks ) );
-				}
-			} else {
-				$ret->nodes[] = new CausedByNode( $node->step, new CausedByEntry( $eTaint, $argLinks ) );
+				return $argHasLinks || !$newTaint->isSafe() ? new CausedByEntry( $newTaint, $argLinks ) : null;
 			}
-		}
-		return $ret;
+		);
 	}
 
 	/**
@@ -165,19 +159,13 @@ class CausedByLines {
 	public function asPreservedForArgument(
 		PreservedTaintedness $preservedTaint
 	): self {
-		if ( !$this->nodes ) {
-			return $this;
-		}
-		$ret = new self;
-		foreach ( $this->nodes as $node ) {
-			$newTaint = $preservedTaint->asTaintednessForArgument( $node->getEntry()->taintedness );
-			// TODO: Pass appropriate links through, see I1bd8ae302e91a2b6b951953bc321ea6ae89d5955
-			$newLinks = null;
-			if ( !$newTaint->isSafe() ) {
-				$ret->nodes[] = new CausedByNode( $node->step, new CausedByEntry( $newTaint, $newLinks ) );
+		return $this->withMappedEntries(
+			static function ( Taintedness $eTaint ) use ( $preservedTaint ): ?CausedByEntry {
+				$newTaint = $preservedTaint->asTaintednessForArgument( $eTaint );
+				// TODO: Pass appropriate links through, see I1bd8ae302e91a2b6b951953bc321ea6ae89d5955
+				return $newTaint->isSafe() ? null : new CausedByEntry( $newTaint, null );
 			}
-		}
-		return $ret;
+		);
 	}
 
 	/**
@@ -185,48 +173,38 @@ class CausedByLines {
 	 * @todo Migrate callers to asPreservedForArgument and drop this.
 	 */
 	public function asIntersectedWithTaintedness( Taintedness $taintedness ): self {
-		if ( !$this->nodes ) {
-			return $this;
-		}
-		$ret = new self;
 		$curTaint = $taintedness->get();
-		foreach ( $this->nodes as $node ) {
-			$newTaint = $curTaint !== SecurityCheckPlugin::NO_TAINT
-				? $node->getEntry()->taintedness->withOnly( $curTaint )
-				: Taintedness::safeSingleton();
-			$ret->nodes[] = new CausedByNode( $node->step, new CausedByEntry( $newTaint, $node->getEntry()->links ) );
-		}
-		return $ret;
+		return $this->withMappedEntries(
+			static function ( Taintedness $eTaint, ?MethodLinks $eLinks ) use ( $curTaint ): CausedByEntry {
+				$newTaint = $curTaint !== SecurityCheckPlugin::NO_TAINT
+					? $eTaint->withOnly( $curTaint )
+					: Taintedness::safeSingleton();
+				return new CausedByEntry( $newTaint, $eLinks );
+			}
+		);
 	}
 
 	public function asFilteredForFuncAndParam( FunctionInterface $func, int $param ): self {
-		if ( !$this->nodes ) {
-			return $this;
-		}
-		$ret = new self;
 		$safeTaint = Taintedness::safeSingleton();
-		foreach ( $this->nodes as $node ) {
-			$lineLinks = $node->getEntry()->links;
-			if ( $lineLinks && $lineLinks->hasDataForFuncAndParam( $func, $param ) ) {
-				$ret->nodes[] = new CausedByNode( $node->step, new CausedByEntry( $safeTaint, $lineLinks ) );
+		return $this->withMappedEntries(
+			/** @unused-param $eTaint */
+			static function ( Taintedness $eTaint, ?MethodLinks $eLinks ) use (
+				$func, $param, $safeTaint
+			): ?CausedByEntry {
+				return $eLinks && $eLinks->hasDataForFuncAndParam( $func, $param )
+					? new CausedByEntry( $safeTaint, $eLinks )
+					: null;
 			}
-		}
-		return $ret;
+		);
 	}
 
 	public function getLinesForGenericReturn(): self {
-		if ( !$this->nodes ) {
-			return $this;
-		}
-		$ret = new self;
-		foreach ( $this->nodes as $node ) {
-			$lineTaint = $node->getEntry()->taintedness;
-			if ( !$lineTaint->isSafe() ) {
+		return $this->withMappedEntries(
+			static function ( Taintedness $eTaint ): ?CausedByEntry {
 				// For generic lines, links don't matter
-				$ret->nodes[] = new CausedByNode( $node->step, new CausedByEntry( $lineTaint, null ) );
+				return $eTaint->isSafe() ? null : new CausedByEntry( $eTaint, null );
 			}
-		}
-		return $ret;
+		);
 	}
 
 	/**
@@ -245,45 +223,31 @@ class CausedByLines {
 		int $i,
 		bool $isSink
 	): self {
-		if ( !$this->nodes ) {
-			return $this;
-		}
-		$ret = new self;
-		foreach ( $this->nodes as $node ) {
-			$lineTaint = $node->getEntry()->taintedness;
-			$lineLinks = $node->getEntry()->links;
-			if ( $lineLinks && $lineLinks->hasDataForFuncAndParam( $func, $i ) ) {
-				$preservedTaint = $lineLinks->asPreservedTaintednessForFuncParam( $func, $i );
+		return $this->withMappedEntries(
+			static function ( Taintedness $eTaint, ?MethodLinks $eLinks ) use (
+				$taintedness, $func, $i, $isSink
+			): CausedByEntry {
+				if ( !$eLinks || !$eLinks->hasDataForFuncAndParam( $func, $i ) ) {
+					return new CausedByEntry( $eTaint, $eLinks );
+				}
+				$preservedTaint = $eLinks->asPreservedTaintednessForFuncParam( $func, $i );
 				$newTaint = $isSink
 					? $preservedTaint->asTaintednessForBackpropError( $taintedness )
 					: $preservedTaint->asTaintednessForVarBackpropError( $taintedness );
-				$ret->nodes[] = new CausedByNode(
-					$node->step,
-					new CausedByEntry( $lineTaint->asMergedWith( $newTaint ), $lineLinks )
-				);
-			} else {
-				$ret->nodes[] = new CausedByNode( $node->step, new CausedByEntry( $lineTaint, $lineLinks ) );
+				return new CausedByEntry( $eTaint->asMergedWith( $newTaint ), $eLinks );
 			}
-		}
-		return $ret;
+		);
 	}
 
 	public function forSinkBackprop( MethodLinks $links, FunctionInterface $func, int $param ): self {
-		if ( !$this->nodes ) {
-			return $this;
-		}
-		$ret = new self;
-		foreach ( $this->nodes as $node ) {
-			$newTaint = $node->getEntry()->taintedness
-				->asYesToExecTaint()->appliedToLinksForBackprop( $links, $func, $param );
-			if ( !$newTaint->isSafe() ) {
-				$ret->nodes[] = new CausedByNode(
-					$node->step,
-					new CausedByEntry( $newTaint->asExecToYesTaint(), $node->getEntry()->links )
-				);
+		return $this->withMappedEntries(
+			static function ( Taintedness $eTaint, ?MethodLinks $eLinks ) use (
+				$links, $func, $param
+			): ?CausedByEntry {
+				$newTaint = $eTaint->asYesToExecTaint()->appliedToLinksForBackprop( $links, $func, $param );
+				return $newTaint->isSafe() ? null : new CausedByEntry( $newTaint->asExecToYesTaint(), $eLinks );
 			}
-		}
-		return $ret;
+		);
 	}
 
 	/**
@@ -291,40 +255,24 @@ class CausedByLines {
 	 * @param Node|mixed $offset
 	 */
 	public function asAllMaybeMovedAtOffset( mixed $offset ): self {
-		if ( !$this->nodes ) {
-			return $this;
-		}
-		$ret = new self;
-		foreach ( $this->nodes as $node ) {
-			$ret->nodes[] = new CausedByNode(
-				$node->step,
-				new CausedByEntry(
-					$node->getEntry()->taintedness->asMaybeMovedAtOffset( $offset ),
-					$node->getEntry()->links?->asMaybeMovedAtOffset( $offset )
-				)
-			);
-		}
-		return $ret;
+		return $this->withMappedEntries(
+			static fn ( Taintedness $eTaint, ?MethodLinks $eLinks ): CausedByEntry => new CausedByEntry(
+				$eTaint->asMaybeMovedAtOffset( $offset ),
+				$eLinks?->asMaybeMovedAtOffset( $offset )
+			)
+		);
 	}
 
 	/**
 	 * Returns a copy of $this with all taintedness and links moved inside keys.
 	 */
 	public function asAllMovedToKeys(): self {
-		if ( !$this->nodes ) {
-			return $this;
-		}
-		$ret = new self;
-		foreach ( $this->nodes as $node ) {
-			$ret->nodes[] = new CausedByNode(
-				$node->step,
-				new CausedByEntry(
-					$node->getEntry()->taintedness->asMovedToKeys(),
-					$node->getEntry()->links?->asMovedToKeys()
-				)
-			);
-		}
-		return $ret;
+		return $this->withMappedEntries(
+			static fn ( Taintedness $eTaint, ?MethodLinks $eLinks ): CausedByEntry => new CausedByEntry(
+				$eTaint->asMovedToKeys(),
+				$eLinks?->asMovedToKeys()
+			)
+		);
 	}
 
 	/**
@@ -332,94 +280,59 @@ class CausedByLines {
 	 * @param bool $pushOffsetsInLinks
 	 */
 	public function getForDim( mixed $dim, bool $pushOffsetsInLinks = true ): self {
-		if ( !$this->nodes ) {
-			return $this;
-		}
-		$ret = new self;
-		foreach ( $this->nodes as $node ) {
-			$newTaint = $node->getEntry()->taintedness->getTaintednessForOffsetOrWhole( $dim );
-			$newLinks = $node->getEntry()->links?->getForDim( $dim, $pushOffsetsInLinks );
-			if ( $newLinks && $newLinks->isEmpty() ) {
-				$newLinks = null;
+		return $this->withMappedEntries(
+			static function ( Taintedness $eTaint, ?MethodLinks $eLinks ) use (
+				$dim, $pushOffsetsInLinks
+			): ?CausedByEntry {
+				$newTaint = $eTaint->getTaintednessForOffsetOrWhole( $dim );
+				$newLinks = $eLinks?->getForDim( $dim, $pushOffsetsInLinks );
+				if ( $newLinks && $newLinks->isEmpty() ) {
+					$newLinks = null;
+				}
+				return $newLinks || !$newTaint->isSafe() ? new CausedByEntry( $newTaint, $newLinks ) : null;
 			}
-			if ( $newLinks || !$newTaint->isSafe() ) {
-				$ret->nodes[] = new CausedByNode(
-					$node->step,
-					new CausedByEntry(
-						$newTaint,
-						$newLinks
-					)
-				);
-			}
-		}
-		return $ret;
+		);
 	}
 
 	public function asAllCollapsed(): self {
-		if ( !$this->nodes ) {
-			return $this;
-		}
-		$ret = new self;
-		foreach ( $this->nodes as $node ) {
-			$ret->nodes[] = new CausedByNode(
-				$node->step,
-				new CausedByEntry(
-					$node->getEntry()->taintedness->asCollapsed(),
-					$node->getEntry()->links?->asCollapsed()
-				)
-			);
-		}
-		return $ret;
+		return $this->withMappedEntries(
+			static fn ( Taintedness $eTaint, ?MethodLinks $eLinks ): CausedByEntry => new CausedByEntry(
+				$eTaint->asCollapsed(),
+				$eLinks?->asCollapsed()
+			)
+		);
 	}
 
 	public function asAllValueFirstLevel(): self {
-		if ( !$this->nodes ) {
-			return $this;
-		}
-		$ret = new self;
-		foreach ( $this->nodes as $node ) {
-			$ret->nodes[] = new CausedByNode(
-				$node->step,
-				new CausedByEntry(
-					$node->getEntry()->taintedness->asValueFirstLevel(),
-					$node->getEntry()->links?->asValueFirstLevel()
-				)
-			);
-		}
-		return $ret;
+		return $this->withMappedEntries(
+			static fn ( Taintedness $eTaint, ?MethodLinks $eLinks ): CausedByEntry => new CausedByEntry(
+				$eTaint->asValueFirstLevel(),
+				$eLinks?->asValueFirstLevel()
+			)
+		);
 	}
 
 	public function asAllKeyForForeach(): self {
-		if ( !$this->nodes ) {
-			return $this;
-		}
-		$ret = new self;
-		foreach ( $this->nodes as $node ) {
-			$newTaint = $node->getEntry()->taintedness->asKeyForForeach();
-			$newLinks = $node->getEntry()->links?->asKeyForForeach();
-			if ( $newLinks && $newLinks->isEmpty() ) {
-				$newLinks = null;
+		return $this->withMappedEntries(
+			static function ( Taintedness $eTaint, ?MethodLinks $eLinks ): ?CausedByEntry {
+				$newTaint = $eTaint->asKeyForForeach();
+				$newLinks = $eLinks?->asKeyForForeach();
+				if ( $newLinks && $newLinks->isEmpty() ) {
+					$newLinks = null;
+				}
+				return $newLinks || !$newTaint->isSafe() ? new CausedByEntry( $newTaint, $newLinks ) : null;
 			}
-			if ( $newLinks || !$newTaint->isSafe() ) {
-				$ret->nodes[] = new CausedByNode( $node->step, new CausedByEntry( $newTaint, $newLinks ) );
-			}
-		}
-		return $ret;
+		);
 	}
 
 	public function withOnlyLinks(): self {
-		if ( !$this->nodes ) {
-			return $this;
-		}
-		$ret = new self;
 		$safeTaint = Taintedness::safeSingleton();
-		foreach ( $this->nodes as $node ) {
-			$lineLinks = $node->getEntry()->links;
-			if ( $lineLinks && !$lineLinks->isEmpty() ) {
-				$ret->nodes[] = new CausedByNode( $node->step, new CausedByEntry( $safeTaint, $lineLinks ) );
+		return $this->withMappedEntries(
+			/** @unused-param $eTaint */
+			static function ( Taintedness $eTaint, ?MethodLinks $eLinks ) use ( $safeTaint ): ?CausedByEntry {
+				return $eLinks && !$eLinks->isEmpty() ? new CausedByEntry( $safeTaint, $eLinks ) : null;
 			}
-		}
-		return $ret;
+		);
 	}
 
 	/**
@@ -511,6 +424,26 @@ class CausedByLines {
 
 		$ret->nodes = array_slice( $resultingLines, 0, self::LINES_HARD_LIMIT );
 
+		return $ret;
+	}
+
+	/**
+	 * Returns a copy of $this, where $mapper changes each entry. If $mapper returns null, the entry is removed.
+	 *
+	 * @param callable(Taintedness,MethodLinks|null):(CausedByEntry|null) $mapper
+	 */
+	private function withMappedEntries( callable $mapper ): self {
+		if ( !$this->nodes ) {
+			return $this;
+		}
+		$ret = new self;
+		foreach ( $this->nodes as $node ) {
+			$entry = $node->getEntry();
+			$newEntry = $mapper( $entry->taintedness, $entry->links );
+			if ( $newEntry ) {
+				$ret->nodes[] = $node->withEntry( $newEntry );
+			}
+		}
 		return $ret;
 	}
 
