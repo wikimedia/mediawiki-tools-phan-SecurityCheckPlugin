@@ -1977,8 +1977,6 @@ trait TaintednessBaseVisitor {
 				}
 				$preservedArgTaint = $parTaint->asTaintednessForArgument( $curArgTaintedness );
 				$curArgLinks = MethodLinks::emptySingleton();
-				$relevantParamError = $funcError->getParamPreservedLines( $i )
-					->asPreservedForParameter( $curArgTaintedness, $curArgLinks, $func, $i );
 				$callLineCausedBy = $this->getCausedByLinesToAdd(
 					Taintedness::safeSingleton(),
 					$curArgLinks,
@@ -1987,9 +1985,14 @@ trait TaintednessBaseVisitor {
 					$func,
 					$i
 				);
-				$curArgError = $baseArgError->asPreservedForArgument( $parTaint )
-					->withAddedLines( $callLineCausedBy, Taintedness::safeSingleton(), $curArgLinks )
-					->asMergedWith( $relevantParamError );
+				$curArgError = $funcError->getParamPreservedLines( $i )->asPreservedForParameter(
+					$baseArgError->asPreservedForArgument( $parTaint )
+						->withAddedLines( $callLineCausedBy, Taintedness::safeSingleton(), $curArgLinks ),
+					$curArgTaintedness,
+					$curArgLinks,
+					$func,
+					$i
+				);
 			} elseif (
 				$overallTaint->has( SecurityCheckPlugin::PRESERVE_TAINT | SecurityCheckPlugin::UNKNOWN_TAINT )
 			) {
@@ -1997,8 +2000,6 @@ trait TaintednessBaseVisitor {
 				// when unspecified or is unknown. So just pass the taint through, destroying the shape.
 				$preservedArgTaint = $curArgTaintedness->asCollapsed();
 				$curArgLinks = MethodLinks::emptySingleton();
-				$relevantParamError = $funcError->getParamPreservedLines( $i )
-					->asPreservedForParameter( $curArgTaintedness, $curArgLinks, $func, $i );
 				$callLineCausedBy = $this->getCausedByLinesToAdd(
 					Taintedness::safeSingleton(),
 					$curArgLinks,
@@ -2007,9 +2008,14 @@ trait TaintednessBaseVisitor {
 					$func,
 					$i
 				);
-				$curArgError = $baseArgError->asAllCollapsed()
-					->withAddedLines( $callLineCausedBy, Taintedness::safeSingleton(), $curArgLinks )
-					->asMergedWith( $relevantParamError );
+				$curArgError = $funcError->getParamPreservedLines( $i )->asPreservedForParameter(
+					$baseArgError->asAllCollapsed()
+						->withAddedLines( $callLineCausedBy, Taintedness::safeSingleton(), $curArgLinks ),
+					$curArgTaintedness,
+					$curArgLinks,
+					$func,
+					$i
+				);
 			} else {
 				// This parameter has no taint info. And overall this function doesn't depend on param
 				// for taint and isn't unknown. So we consider this argument untainted.
@@ -2304,11 +2310,27 @@ trait TaintednessBaseVisitor {
 				$paramIdx,
 				$refArgIndex
 			);
-			$curAddedError = $argError->asPreservedForArgument( $paramPreservedTaint )
-				->withAddedLines( $curCallLine, $curLineErrorTaint )
-				->asMergedWith(
-					$refError->asPreservedForParameter( $argTaint, $argTaintFull->getMethodLinks(), $func, $paramIdx )
+			$curArgError = $argError->asPreservedForArgument( $paramPreservedTaint );
+			if ( $paramIdx === $refArgIndex ) {
+				// The value of the by-ref argument goes into the function, and comes back at the line of the call.
+				$curAddedError = $refError->asPreservedForRefArgument(
+					$curArgError,
+					$curCallLine,
+					$curLineErrorTaint,
+					$argTaint,
+					$argTaintFull->getMethodLinks(),
+					$func,
+					$paramIdx
 				);
+			} else {
+				$curAddedError = $refError->asPreservedForParameter(
+					$curArgError->withAddedLines( $curCallLine, $curLineErrorTaint ),
+					$argTaint,
+					$argTaintFull->getMethodLinks(),
+					$func,
+					$paramIdx
+				);
+			}
 			$addedError = $addedError->asMergedWith( $curAddedError );
 			if ( $paramIdx === $refArgIndex ) {
 				$refErrorIsMerged = true;

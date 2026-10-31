@@ -129,9 +129,58 @@ class CausedByLines {
 
 	/**
 	 * If this object represents the caused-by lines for a given function parameter, apply the effect of a method call
-	 * where the argument for that parameter has the specified taintedness and links.
+	 * where the argument for that parameter has the specified taintedness and links, also merging in the lines of the
+	 * argument (which come first, so that a reader can "step into" the function call).
+	 *
+	 * @param self $argLines Lines of the argument, and of the call
+	 * @param Taintedness $argTaint
+	 * @param MethodLinks $argLinks
+	 * @param FunctionInterface $func
+	 * @param int $param
 	 */
 	public function asPreservedForParameter(
+		self $argLines,
+		Taintedness $argTaint,
+		MethodLinks $argLinks,
+		FunctionInterface $func,
+		int $param
+	): self {
+		return $argLines->asMergedWith( $this->getMappedForArgument( $argTaint, $argLinks, $func, $param ) );
+	}
+
+	/**
+	 * If this object represents the caused-by lines of a by-ref parameter at the end of the function, return the lines
+	 * of the argument after a call where the argument has the given taintedness and links. $callLines are the lines
+	 * of the call: they come after the lines of the argument, and they get their value from the lines of the
+	 * parameter. So, the final ordering is the argument lines, then the call line, then function body lines.
+	 *
+	 * @param self $argLines Lines of the argument before the call
+	 * @param CausedByStep[] $callLines
+	 * @param Taintedness $callTaint
+	 * @param Taintedness $argTaint
+	 * @param MethodLinks $argLinks
+	 * @param FunctionInterface $func
+	 * @param int $param
+	 */
+	public function asPreservedForRefArgument(
+		self $argLines,
+		array $callLines,
+		Taintedness $callTaint,
+		Taintedness $argTaint,
+		MethodLinks $argLinks,
+		FunctionInterface $func,
+		int $param
+	): self {
+		$paramLines = $this->getMappedForArgument( $argTaint, $argLinks, $func, $param );
+		// The lines of the call get their value from the lines of the parameter.
+		return $argLines->withAddedLinesFrom( $paramLines, $callLines, $callTaint );
+	}
+
+	/**
+	 * If this object represents the caused-by lines for a given function parameter, return the lines with the
+	 * taintedness and the links that they have for an argument with the given taintedness and links.
+	 */
+	private function getMappedForArgument(
 		Taintedness $argTaint,
 		MethodLinks $argLinks,
 		FunctionInterface $func,
