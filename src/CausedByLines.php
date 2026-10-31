@@ -13,10 +13,9 @@ class CausedByLines {
 	private const LINES_HARD_LIMIT = 500;
 
 	/**
-	 * Note: the links are nullable for performance.
-	 * @var list<array{0:Taintedness,1:CausedByStep,2:MethodLinks|null}>
+	 * @var list<CausedByNode>
 	 */
-	private $lines = [];
+	private array $nodes = [];
 
 	public static function emptySingleton(): self {
 		static $singleton;
@@ -41,32 +40,29 @@ class CausedByLines {
 		}
 
 		$ret = new self();
+		$entry = new CausedByEntry( $taintedness, $links );
 
-		if ( !$this->lines ) {
+		if ( !$this->nodes ) {
 			foreach ( $lines as $line ) {
-				$ret->lines[] = [ $taintedness, $line, $links ];
+				$ret->nodes[] = new CausedByNode( $line, $entry );
 			}
 			return $ret;
 		}
 
-		foreach ( $this->lines as $line ) {
-			$ret->lines[] = [ $line[0], $line[1], $line[2] ];
-		}
+		$ret->nodes = $this->nodes;
+		$retSteps = self::getSteps( $ret->nodes );
 
 		foreach ( $lines as $line ) {
-			if ( count( $ret->lines ) >= self::LINES_HARD_LIMIT ) {
+			if ( count( $ret->nodes ) >= self::LINES_HARD_LIMIT ) {
 				break;
 			}
-			$idx = array_search( $line, array_column( $ret->lines, 1 ), true );
+			$idx = array_search( $line, $retSteps, true );
 			if ( $idx !== false ) {
-				$ret->lines[ $idx ][0] = $ret->lines[ $idx ][0]->asMergedWith( $taintedness );
-				if ( $links && !$ret->lines[$idx][2] ) {
-					$ret->lines[$idx][2] = $links;
-				} elseif ( $links && $links !== $ret->lines[$idx][2] ) {
-					$ret->lines[$idx][2] = $ret->lines[$idx][2]->asMergedWith( $links );
-				}
+				$node = $ret->nodes[$idx];
+				$ret->nodes[$idx] = $node->withEntry( $node->getEntry()->asMergedWith( $entry ) );
 			} else {
-				$ret->lines[] = [ $taintedness, $line, $links ];
+				$ret->nodes[] = new CausedByNode( $line, $entry );
+				$retSteps[] = $line;
 			}
 		}
 
@@ -95,7 +91,7 @@ class CausedByLines {
 			return $this->asMergedWith( $rightLines );
 		}
 
-		if ( !$rightLines->lines ) {
+		if ( !$rightLines->nodes ) {
 			return $this->withAddedLines( $lines, $taintedness, $links );
 		}
 
@@ -105,18 +101,24 @@ class CausedByLines {
 		if ( $links ) {
 			$ret = clone $ret;
 			foreach ( $lines as $line ) {
-				if ( count( $ret->lines ) >= self::LINES_HARD_LIMIT ) {
+				if ( count( $ret->nodes ) >= self::LINES_HARD_LIMIT ) {
 					break;
 				}
 
 				$remainingLinks = $links;
-				foreach ( $ret->lines as [ , $lineLine, $lineLinks ] ) {
-					if ( $lineLine === $line ) {
-						$remainingLinks = $lineLinks ? $remainingLinks->withoutShape( $lineLinks ) : $remainingLinks;
+				foreach ( $ret->nodes as $node ) {
+					if ( $node->step === $line ) {
+						$lineLinks = $node->getEntry()->links;
+						if ( $lineLinks ) {
+							$remainingLinks = $remainingLinks->withoutShape( $lineLinks );
+						}
 					}
 				}
 				if ( !$remainingLinks->isEmpty() ) {
-					$ret->lines[] = [ Taintedness::safeSingleton(), $line, $remainingLinks ];
+					$ret->nodes[] = new CausedByNode(
+						$line,
+						new CausedByEntry( Taintedness::safeSingleton(), $remainingLinks )
+					);
 				}
 			}
 		}
@@ -134,21 +136,23 @@ class CausedByLines {
 		FunctionInterface $func,
 		int $param
 	): self {
-		if ( !$this->lines ) {
+		if ( !$this->nodes ) {
 			return $this;
 		}
 		$ret = new self;
 		$argHasLinks = !$argLinks->isEmpty();
-		foreach ( $this->lines as [ $eTaint, $eLine, $eLinks ] ) {
+		foreach ( $this->nodes as $node ) {
+			$eTaint = $node->getEntry()->taintedness;
+			$eLinks = $node->getEntry()->links;
 			if ( $eLinks ) {
 				$preservedTaint = $eLinks->asPreservedTaintednessForFuncParam( $func, $param )
 					->asTaintednessForArgument( $argTaint );
 				$newTaint = $eTaint->asMergedWith( $preservedTaint );
 				if ( $argHasLinks || !$newTaint->isSafe() ) {
-					$ret->lines[] = [ $newTaint, $eLine, $argLinks ];
+					$ret->nodes[] = new CausedByNode( $node->step, new CausedByEntry( $newTaint, $argLinks ) );
 				}
 			} else {
-				$ret->lines[] = [ $eTaint, $eLine, $argLinks ];
+				$ret->nodes[] = new CausedByNode( $node->step, new CausedByEntry( $eTaint, $argLinks ) );
 			}
 		}
 		return $ret;
@@ -161,16 +165,16 @@ class CausedByLines {
 	public function asPreservedForArgument(
 		PreservedTaintedness $preservedTaint
 	): self {
-		if ( !$this->lines ) {
+		if ( !$this->nodes ) {
 			return $this;
 		}
 		$ret = new self;
-		foreach ( $this->lines as [ $eTaint, $eLine, ] ) {
-			$newTaint = $preservedTaint->asTaintednessForArgument( $eTaint );
+		foreach ( $this->nodes as $node ) {
+			$newTaint = $preservedTaint->asTaintednessForArgument( $node->getEntry()->taintedness );
 			// TODO: Pass appropriate links through, see I1bd8ae302e91a2b6b951953bc321ea6ae89d5955
 			$newLinks = null;
 			if ( !$newTaint->isSafe() ) {
-				$ret->lines[] = [ $newTaint, $eLine, $newLinks ];
+				$ret->nodes[] = new CausedByNode( $node->step, new CausedByEntry( $newTaint, $newLinks ) );
 			}
 		}
 		return $ret;
@@ -181,43 +185,45 @@ class CausedByLines {
 	 * @todo Migrate callers to asPreservedForArgument and drop this.
 	 */
 	public function asIntersectedWithTaintedness( Taintedness $taintedness ): self {
-		if ( !$this->lines ) {
+		if ( !$this->nodes ) {
 			return $this;
 		}
 		$ret = new self;
 		$curTaint = $taintedness->get();
-		foreach ( $this->lines as [ $eTaint, $eLine, $links ] ) {
+		foreach ( $this->nodes as $node ) {
 			$newTaint = $curTaint !== SecurityCheckPlugin::NO_TAINT
-				? $eTaint->withOnly( $curTaint )
+				? $node->getEntry()->taintedness->withOnly( $curTaint )
 				: Taintedness::safeSingleton();
-			$ret->lines[] = [ $newTaint, $eLine, $links ];
+			$ret->nodes[] = new CausedByNode( $node->step, new CausedByEntry( $newTaint, $node->getEntry()->links ) );
 		}
 		return $ret;
 	}
 
 	public function asFilteredForFuncAndParam( FunctionInterface $func, int $param ): self {
-		if ( !$this->lines ) {
+		if ( !$this->nodes ) {
 			return $this;
 		}
 		$ret = new self;
 		$safeTaint = Taintedness::safeSingleton();
-		foreach ( $this->lines as [ , $lineLine, $lineLinks ] ) {
+		foreach ( $this->nodes as $node ) {
+			$lineLinks = $node->getEntry()->links;
 			if ( $lineLinks && $lineLinks->hasDataForFuncAndParam( $func, $param ) ) {
-				$ret->lines[] = [ $safeTaint, $lineLine, $lineLinks ];
+				$ret->nodes[] = new CausedByNode( $node->step, new CausedByEntry( $safeTaint, $lineLinks ) );
 			}
 		}
 		return $ret;
 	}
 
 	public function getLinesForGenericReturn(): self {
-		if ( !$this->lines ) {
+		if ( !$this->nodes ) {
 			return $this;
 		}
 		$ret = new self;
-		foreach ( $this->lines as [ $lineTaint, $lineLine, ] ) {
+		foreach ( $this->nodes as $node ) {
+			$lineTaint = $node->getEntry()->taintedness;
 			if ( !$lineTaint->isSafe() ) {
 				// For generic lines, links don't matter
-				$ret->lines[] = [ $lineTaint, $lineLine, null ];
+				$ret->nodes[] = new CausedByNode( $node->step, new CausedByEntry( $lineTaint, null ) );
 			}
 		}
 		return $ret;
@@ -239,33 +245,42 @@ class CausedByLines {
 		int $i,
 		bool $isSink
 	): self {
-		if ( !$this->lines ) {
+		if ( !$this->nodes ) {
 			return $this;
 		}
 		$ret = new self;
-		foreach ( $this->lines as [ $lineTaint, $lineLine, $lineLinks ] ) {
+		foreach ( $this->nodes as $node ) {
+			$lineTaint = $node->getEntry()->taintedness;
+			$lineLinks = $node->getEntry()->links;
 			if ( $lineLinks && $lineLinks->hasDataForFuncAndParam( $func, $i ) ) {
 				$preservedTaint = $lineLinks->asPreservedTaintednessForFuncParam( $func, $i );
 				$newTaint = $isSink
 					? $preservedTaint->asTaintednessForBackpropError( $taintedness )
 					: $preservedTaint->asTaintednessForVarBackpropError( $taintedness );
-				$ret->lines[] = [ $lineTaint->asMergedWith( $newTaint ), $lineLine, $lineLinks ];
+				$ret->nodes[] = new CausedByNode(
+					$node->step,
+					new CausedByEntry( $lineTaint->asMergedWith( $newTaint ), $lineLinks )
+				);
 			} else {
-				$ret->lines[] = [ $lineTaint, $lineLine, $lineLinks ];
+				$ret->nodes[] = new CausedByNode( $node->step, new CausedByEntry( $lineTaint, $lineLinks ) );
 			}
 		}
 		return $ret;
 	}
 
 	public function forSinkBackprop( MethodLinks $links, FunctionInterface $func, int $param ): self {
-		if ( !$this->lines ) {
+		if ( !$this->nodes ) {
 			return $this;
 		}
 		$ret = new self;
-		foreach ( $this->lines as [ $lineTaint, $lineLine, $lineLinks ] ) {
-			$newTaint = $lineTaint->asYesToExecTaint()->appliedToLinksForBackprop( $links, $func, $param );
+		foreach ( $this->nodes as $node ) {
+			$newTaint = $node->getEntry()->taintedness
+				->asYesToExecTaint()->appliedToLinksForBackprop( $links, $func, $param );
 			if ( !$newTaint->isSafe() ) {
-				$ret->lines[] = [ $newTaint->asExecToYesTaint(), $lineLine, $lineLinks ];
+				$ret->nodes[] = new CausedByNode(
+					$node->step,
+					new CausedByEntry( $newTaint->asExecToYesTaint(), $node->getEntry()->links )
+				);
 			}
 		}
 		return $ret;
@@ -276,16 +291,18 @@ class CausedByLines {
 	 * @param Node|mixed $offset
 	 */
 	public function asAllMaybeMovedAtOffset( mixed $offset ): self {
-		if ( !$this->lines ) {
+		if ( !$this->nodes ) {
 			return $this;
 		}
 		$ret = new self;
-		foreach ( $this->lines as [ $lineTaint, $lineLine, $lineLinks ] ) {
-			$ret->lines[] = [
-				$lineTaint->asMaybeMovedAtOffset( $offset ),
-				$lineLine,
-				$lineLinks ? $lineLinks->asMaybeMovedAtOffset( $offset ) : null
-			];
+		foreach ( $this->nodes as $node ) {
+			$ret->nodes[] = new CausedByNode(
+				$node->step,
+				new CausedByEntry(
+					$node->getEntry()->taintedness->asMaybeMovedAtOffset( $offset ),
+					$node->getEntry()->links?->asMaybeMovedAtOffset( $offset )
+				)
+			);
 		}
 		return $ret;
 	}
@@ -294,16 +311,18 @@ class CausedByLines {
 	 * Returns a copy of $this with all taintedness and links moved inside keys.
 	 */
 	public function asAllMovedToKeys(): self {
-		if ( !$this->lines ) {
+		if ( !$this->nodes ) {
 			return $this;
 		}
 		$ret = new self;
-		foreach ( $this->lines as [ $lineTaint, $lineLine, $lineLinks ] ) {
-			$ret->lines[] = [
-				$lineTaint->asMovedToKeys(),
-				$lineLine,
-				$lineLinks ? $lineLinks->asMovedToKeys() : null
-			];
+		foreach ( $this->nodes as $node ) {
+			$ret->nodes[] = new CausedByNode(
+				$node->step,
+				new CausedByEntry(
+					$node->getEntry()->taintedness->asMovedToKeys(),
+					$node->getEntry()->links?->asMovedToKeys()
+				)
+			);
 		}
 		return $ret;
 	}
@@ -313,84 +332,91 @@ class CausedByLines {
 	 * @param bool $pushOffsetsInLinks
 	 */
 	public function getForDim( mixed $dim, bool $pushOffsetsInLinks = true ): self {
-		if ( !$this->lines ) {
+		if ( !$this->nodes ) {
 			return $this;
 		}
 		$ret = new self;
-		foreach ( $this->lines as [ $lineTaint, $lineLine, $lineLinks ] ) {
-			$newTaint = $lineTaint->getTaintednessForOffsetOrWhole( $dim );
-			$newLinks = $lineLinks ? $lineLinks->getForDim( $dim, $pushOffsetsInLinks ) : null;
+		foreach ( $this->nodes as $node ) {
+			$newTaint = $node->getEntry()->taintedness->getTaintednessForOffsetOrWhole( $dim );
+			$newLinks = $node->getEntry()->links?->getForDim( $dim, $pushOffsetsInLinks );
 			if ( $newLinks && $newLinks->isEmpty() ) {
 				$newLinks = null;
 			}
 			if ( $newLinks || !$newTaint->isSafe() ) {
-				$ret->lines[] = [
-					$newTaint,
-					$lineLine,
-					$newLinks
-				];
+				$ret->nodes[] = new CausedByNode(
+					$node->step,
+					new CausedByEntry(
+						$newTaint,
+						$newLinks
+					)
+				);
 			}
 		}
 		return $ret;
 	}
 
 	public function asAllCollapsed(): self {
-		if ( !$this->lines ) {
+		if ( !$this->nodes ) {
 			return $this;
 		}
 		$ret = new self;
-		foreach ( $this->lines as [ $lineTaint, $lineLine, $lineLinks ] ) {
-			$ret->lines[] = [
-				$lineTaint->asCollapsed(),
-				$lineLine,
-				$lineLinks ? $lineLinks->asCollapsed() : null
-			];
+		foreach ( $this->nodes as $node ) {
+			$ret->nodes[] = new CausedByNode(
+				$node->step,
+				new CausedByEntry(
+					$node->getEntry()->taintedness->asCollapsed(),
+					$node->getEntry()->links?->asCollapsed()
+				)
+			);
 		}
 		return $ret;
 	}
 
 	public function asAllValueFirstLevel(): self {
-		if ( !$this->lines ) {
+		if ( !$this->nodes ) {
 			return $this;
 		}
 		$ret = new self;
-		foreach ( $this->lines as [ $lineTaint, $lineLine, $lineLinks ] ) {
-			$ret->lines[] = [
-				$lineTaint->asValueFirstLevel(),
-				$lineLine,
-				$lineLinks ? $lineLinks->asValueFirstLevel() : null
-			];
+		foreach ( $this->nodes as $node ) {
+			$ret->nodes[] = new CausedByNode(
+				$node->step,
+				new CausedByEntry(
+					$node->getEntry()->taintedness->asValueFirstLevel(),
+					$node->getEntry()->links?->asValueFirstLevel()
+				)
+			);
 		}
 		return $ret;
 	}
 
 	public function asAllKeyForForeach(): self {
-		if ( !$this->lines ) {
+		if ( !$this->nodes ) {
 			return $this;
 		}
 		$ret = new self;
-		foreach ( $this->lines as [ $lineTaint, $lineLine, $lineLinks ] ) {
-			$newTaint = $lineTaint->asKeyForForeach();
-			$newLinks = $lineLinks ? $lineLinks->asKeyForForeach() : null;
+		foreach ( $this->nodes as $node ) {
+			$newTaint = $node->getEntry()->taintedness->asKeyForForeach();
+			$newLinks = $node->getEntry()->links?->asKeyForForeach();
 			if ( $newLinks && $newLinks->isEmpty() ) {
 				$newLinks = null;
 			}
 			if ( $newLinks || !$newTaint->isSafe() ) {
-				$ret->lines[] = [ $newTaint, $lineLine, $newLinks ];
+				$ret->nodes[] = new CausedByNode( $node->step, new CausedByEntry( $newTaint, $newLinks ) );
 			}
 		}
 		return $ret;
 	}
 
 	public function withOnlyLinks(): self {
-		if ( !$this->lines ) {
+		if ( !$this->nodes ) {
 			return $this;
 		}
 		$ret = new self;
 		$safeTaint = Taintedness::safeSingleton();
-		foreach ( $this->lines as [ , $lineLine, $lineLinks ] ) {
+		foreach ( $this->nodes as $node ) {
+			$lineLinks = $node->getEntry()->links;
 			if ( $lineLinks && !$lineLinks->isEmpty() ) {
-				$ret->lines[] = [ $safeTaint, $lineLine, $lineLinks ];
+				$ret->nodes[] = new CausedByNode( $node->step, new CausedByEntry( $safeTaint, $lineLinks ) );
 			}
 		}
 		return $ret;
@@ -422,16 +448,16 @@ class CausedByLines {
 
 		$ret = clone $this;
 
-		if ( !$ret->lines ) {
-			$ret->lines = $other->lines;
+		if ( !$ret->nodes ) {
+			$ret->nodes = $other->nodes;
 			return $ret;
 		}
-		if ( !$other->lines || self::getArraySubsetIdx( $ret->lines, $other->lines ) !== false ) {
+		if ( !$other->nodes || self::getArraySubsetIdx( $ret->nodes, $other->nodes ) !== false ) {
 			return $ret;
 		}
 
-		$baseLines = array_column( $ret->lines, 1 );
-		$newLines = array_column( $other->lines, 1 );
+		$baseLines = self::getSteps( $ret->nodes );
+		$newLines = self::getSteps( $other->nodes );
 		$subsIdx = self::getArraySubsetIdx( $baseLines, $newLines );
 
 		if ( $subsIdx === false ) {
@@ -446,29 +472,18 @@ class CausedByLines {
 		}
 
 		if ( $subsIdx !== false ) {
-			foreach ( $other->lines as $i => $otherLine ) {
-				/** @var Taintedness $curTaint */
-				$curTaint = $ret->lines[ $i + $subsIdx ][0];
-				$ret->lines[ $i + $subsIdx ][0] = $dimDepth
-					? $curTaint->asMergedForAssignment( $otherLine[0], $dimDepth )
-					: $curTaint->asMergedWith( $otherLine[0] );
-				/** @var MethodLinks $curLinks */
-				$curLinks = $ret->lines[ $i + $subsIdx ][2];
-				$otherLinks = $otherLine[2];
-				if ( $otherLinks && !$curLinks ) {
-					$ret->lines[$i + $subsIdx][2] = $otherLinks;
-				} elseif ( $otherLinks && $otherLinks !== $curLinks ) {
-					$ret->lines[$i + $subsIdx][2] = $dimDepth
-						? $curLinks->asMergedForAssignment( $otherLinks, $dimDepth )
-						: $curLinks->asMergedWith( $otherLinks );
-				}
+			foreach ( $other->nodes as $i => $otherNode ) {
+				$curNode = $ret->nodes[$i + $subsIdx];
+				$ret->nodes[$i + $subsIdx] = $curNode->withEntry(
+					$curNode->getEntry()->asMergedWith( $otherNode->getEntry(), $dimDepth )
+				);
 			}
 			return $ret;
 		}
 
 		$resultingLines = null;
-		$baseLen = count( $ret->lines );
-		$newLen = count( $other->lines );
+		$baseLen = count( $ret->nodes );
+		$newLen = count( $other->nodes );
 		// NOTE: array_shift is O(n), and O(n^2) over all iterations, because it reindexes the whole array.
 		// So reverse the arrays, that is O(n) twice, and use array_pop which is O(1) (O(n) for all iterations)
 		$remaining = array_reverse( $baseLines );
@@ -481,34 +496,30 @@ class CausedByLines {
 			if ( $expectedIndex >= 0 && self::getArraySubsetIdx( $newRev, $remaining ) === $expectedIndex ) {
 				$startIdx = $baseLen - $newLen + $expectedIndex;
 				for ( $j = $startIdx; $j < $baseLen; $j++ ) {
-					/** @var Taintedness $curTaint */
-					$curTaint = $ret->lines[$j][0];
-					$otherTaint = $other->lines[$j - $startIdx][0];
-					$ret->lines[$j][0] = $dimDepth
-						? $curTaint->asMergedForAssignment( $otherTaint, $dimDepth )
-						: $curTaint->asMergedWith( $otherTaint );
-					$secondLinks = $other->lines[$j - $startIdx][2];
-					/** @var MethodLinks $curLinks */
-					$curLinks = $ret->lines[$j][2];
-					if ( $secondLinks && !$curLinks ) {
-						$ret->lines[$j][2] = $secondLinks;
-					} elseif ( $secondLinks && $secondLinks !== $curLinks ) {
-						$ret->lines[$j][2] = $dimDepth
-							? $curLinks->asMergedForAssignment( $secondLinks, $dimDepth )
-							: $curLinks->asMergedWith( $secondLinks );
-					}
+					$curNode = $ret->nodes[$j];
+					$ret->nodes[$j] = $curNode->withEntry(
+						$curNode->getEntry()->asMergedWith( $other->nodes[$j - $startIdx]->getEntry(), $dimDepth )
+					);
 				}
-				$resultingLines = array_merge( $ret->lines, array_slice( $other->lines, $newLen - $expectedIndex ) );
+				$resultingLines = array_merge( $ret->nodes, array_slice( $other->nodes, $newLen - $expectedIndex ) );
 				break;
 			}
 			array_pop( $remaining );
 			$expectedIndex++;
 		} while ( $remaining );
-		$resultingLines ??= array_merge( $ret->lines, $other->lines );
+		$resultingLines ??= array_merge( $ret->nodes, $other->nodes );
 
-		$ret->lines = array_slice( $resultingLines, 0, self::LINES_HARD_LIMIT );
+		$ret->nodes = array_slice( $resultingLines, 0, self::LINES_HARD_LIMIT );
 
 		return $ret;
+	}
+
+	/**
+	 * @param list<CausedByNode> $nodes
+	 * @return list<CausedByStep>
+	 */
+	private static function getSteps( array $nodes ): array {
+		return array_map( static fn ( CausedByNode $node ): CausedByStep => $node->step, $nodes );
 	}
 
 	/**
@@ -516,8 +527,8 @@ class CausedByLines {
 	 * the starting index of the subset in the $haystack array. If the subset occurs multiple
 	 * times, this will just find the first one.
 	 *
-	 * @param list<array{0:Taintedness,1:CausedByStep,2:MethodLinks|null}> $haystack
-	 * @param list<array{0:Taintedness,1:CausedByStep,2:MethodLinks|null}> $needle
+	 * @param list<CausedByNode>|list<CausedByStep> $haystack
+	 * @param list<CausedByNode>|list<CausedByStep> $needle
 	 * @return false|int False if not a subset, the starting index if it is.
 	 * @note Use strict comparisons with the return value!
 	 */
@@ -534,7 +545,8 @@ class CausedByLines {
 		}
 		$curIdx = 0;
 		foreach ( $haystack as $i => $el ) {
-			if ( $el === $needle[ $curIdx ] ) {
+			$isEqual = $el instanceof CausedByNode ? $el->equals( $needle[$curIdx] ) : $el === $needle[$curIdx];
+			if ( $isEqual ) {
 				$curIdx++;
 			} else {
 				$curIdx = 0;
@@ -589,26 +601,27 @@ class CausedByLines {
 		bool $isSinkError
 	): array {
 		$ret = [];
-		foreach ( $this->lines as [ $lineTaint, $lineStep ] ) {
+		foreach ( $this->nodes as $node ) {
+			$lineTaint = $node->getEntry()->taintedness;
 			$intersection = $isSinkError
 				? Taintedness::intersectForSink( $lineTaint->asYesToExecTaint(), $exprTaint )
 				: Taintedness::intersectForSink( $sinkTaint, $lineTaint );
 			if ( !$intersection->isSafe() ) {
-				$ret[] = $lineStep;
+				$ret[] = $node->step;
 			}
 		}
 		return $ret;
 	}
 
 	public function isEmpty(): bool {
-		return $this->lines === [];
+		return $this->nodes === [];
 	}
 
 	/**
 	 * @return CausedByStep[]
 	 */
 	public function toLinesArray(): array {
-		return array_column( $this->lines, 1 );
+		return self::getSteps( $this->nodes );
 	}
 
 	/**
@@ -620,9 +633,8 @@ class CausedByLines {
 			return '(empty)';
 		}
 		$r = [];
-		foreach ( $this->lines as [ $t, $step, $links ] ) {
-			$r[] = "\t[\n\t\tT: " . $t->toShortString() . "\n\t\tS: " . $step->toDebugString() . "\n\t\tLinks: " .
-				( $links ? $links->toString( "\t\t" ) : 'none' ) . "\n\t]";
+		foreach ( $this->nodes as $node ) {
+			$r[] = $node->toDebugString( "\t" );
 		}
 		return "[\n" . implode( ",\n", $r ) . "\n]";
 	}
