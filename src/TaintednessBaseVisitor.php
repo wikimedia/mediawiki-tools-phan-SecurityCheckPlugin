@@ -99,6 +99,8 @@ trait TaintednessBaseVisitor {
 	 * @param int $role Role of the new caused-by lines with respect to $func, see CausedByStep::ROLE_*
 	 * @param FunctionInterface|null $roleFunc Function that the role refers to, if it is not $func
 	 * @param int|null $roleArgIndex Index of the argument that the role refers to, if any
+	 * @param CausedByLines|null $genericInputs If given, the lines that give the overall taintedness to the new
+	 * generic lines. These come after the new lines.
 	 */
 	private function maybeAddFuncError(
 		FunctionInterface $func,
@@ -108,7 +110,8 @@ trait TaintednessBaseVisitor {
 		?MethodLinks $returnLinks = null,
 		int $role = CausedByStep::ROLE_GENERIC,
 		?FunctionInterface $roleFunc = null,
-		?int $roleArgIndex = null
+		?int $roleArgIndex = null,
+		?CausedByLines $genericInputs = null
 	): void {
 		$roleFunc ??= $func;
 		if ( $reason instanceof CausedByStep ) {
@@ -169,7 +172,9 @@ trait TaintednessBaseVisitor {
 		$curTaint = $addedTaint->getOverall();
 		if ( ( $reason || $allNewTaint->canOverrideOverall() ) && $curTaint->has( SecurityCheckPlugin::ALL_TAINT ) ) {
 			// Note, the generic error shouldn't have any link
-			$newErr = $newErr->withAddedGenericLines( $newErrors, $curTaint );
+			$newErr = $newErr->withAddedGenericLines( $newErrors, $curTaint, null, $genericInputs );
+		} elseif ( $genericInputs && $allNewTaint->canOverrideOverall() ) {
+			$newErr = $newErr->withMergedGenericLines( $genericInputs );
 		}
 
 		self::setFuncCausedByRaw( $func, $newErr );

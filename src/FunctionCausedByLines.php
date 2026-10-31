@@ -48,16 +48,23 @@ class FunctionCausedByLines {
 	 * @param CausedByStep[] $lines
 	 * @param Taintedness $taint
 	 * @param ?MethodLinks $links
+	 * @param CausedByLines|null $inputs If given, the lines that give $taint to $lines. These come after $lines.
 	 */
-	public function withAddedGenericLines( array $lines, Taintedness $taint, ?MethodLinks $links = null ): self {
+	public function withAddedGenericLines(
+		array $lines,
+		Taintedness $taint,
+		?MethodLinks $links = null,
+		?CausedByLines $inputs = null
+	): self {
 		$ret = clone $this;
-		$ret->genericLines = $this->genericLines->withAddedLines( $lines, $taint, $links );
+		$inputs ??= CausedByLines::emptySingleton();
+		$ret->genericLines = $this->genericLines->withAddedLinesFrom( $inputs, $lines, $taint, $links );
 		return $ret;
 	}
 
-	public function withGenericLines( CausedByLines $lines ): self {
+	public function withMergedGenericLines( CausedByLines $lines ): self {
 		$ret = clone $this;
-		$ret->genericLines = $lines;
+		$ret->genericLines = $this->genericLines->asMergedWith( $lines );
 		return $ret;
 	}
 

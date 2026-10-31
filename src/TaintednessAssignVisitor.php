@@ -283,7 +283,7 @@ class TaintednessAssignVisitor extends PluginAwareBaseAnalysisVisitor {
 			? CausedByLines::emptySingleton()
 			: self::getCausedByRaw( $variableObj ) ?? CausedByLines::emptySingleton();
 		$newOverallError = $curError
-			->asMergedForAssignment( $newError, $curLineCausedBy, $this->errorTaint, $this->errorLinks );
+			->withAddedLinesFrom( $newError, $curLineCausedBy, $this->errorTaint, $this->errorLinks );
 		self::setCausedByRaw( $variableObj, $newOverallError );
 
 		if ( $globalVarObj ) {
@@ -301,7 +301,7 @@ class TaintednessAssignVisitor extends PluginAwareBaseAnalysisVisitor {
 				? CausedByLines::emptySingleton()
 				: self::getCausedByRaw( $globalVarObj ) ?? CausedByLines::emptySingleton();
 			$newOverallGlobalError = $curGlobalError
-				->asMergedForAssignment( $newGlobalError, $curLineCausedBy, $this->errorTaint, $this->errorLinks );
+				->withAddedLinesFrom( $newGlobalError, $curLineCausedBy, $this->errorTaint, $this->errorLinks );
 			self::setCausedByRaw( $globalVarObj, $newOverallGlobalError );
 		}
 	}

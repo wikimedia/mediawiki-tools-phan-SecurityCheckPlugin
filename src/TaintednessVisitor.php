@@ -909,17 +909,23 @@ class TaintednessVisitor extends PluginAwarePostAnalysisVisitor {
 					}
 				}
 			}
-			$genericError = $retError->getLinesForGenericReturn();
-			if ( !$genericError->isEmpty() ) {
-				$funcError = $funcError->withGenericLines( $genericError );
-			}
 
 			$this->addFuncTaint( $func, $paramTaint );
 			$newFuncTaint = self::getFuncTaint( $func );
 			assert( $newFuncTaint !== null );
 
 			$returnRole = CausedByStep::ROLE_RETURN;
-			$this->maybeAddFuncError( $func, null, $paramTaint->withoutPreserved(), $newFuncTaint, null, $returnRole );
+			$this->maybeAddFuncError(
+				$func,
+				null,
+				$paramTaint->withoutPreserved(),
+				$newFuncTaint,
+				null,
+				$returnRole,
+				null,
+				null,
+				$retError->getLinesForGenericReturn()
+			);
 			$this->mergeFuncError( $func, $funcError, $newFuncTaint );
 			$this->maybeAddFuncError( $func, null, $paramTaint->asOnlyPreserved(), $newFuncTaint, $links, $returnRole );
 		} else {

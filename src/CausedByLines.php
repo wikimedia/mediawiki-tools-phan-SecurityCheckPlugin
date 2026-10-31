@@ -70,16 +70,17 @@ class CausedByLines {
 	}
 
 	/**
-	 * Merge caused-by lines from the RHS, and add the given additional lines to this object, as part of an assignment
-	 * statement.
+	 * Add the given lines to this object, and merge $inputs, which are the lines that give their value to the given
+	 * lines. Use this method when a step gets its value from other lines, for example in an assignment or in a return
+	 * statement. The new taintedness of the given lines comes before $inputs, and the links come after $inputs.
 	 *
-	 * @param CausedByLines $rightLines For the RHS expression
+	 * @param CausedByLines $inputs
 	 * @param CausedByStep[] $lines
 	 * @param Taintedness $taintedness
 	 * @param MethodLinks|null $links
 	 */
-	public function asMergedForAssignment(
-		self $rightLines,
+	public function withAddedLinesFrom(
+		self $inputs,
 		array $lines,
 		Taintedness $taintedness,
 		?MethodLinks $links = null
@@ -88,15 +89,15 @@ class CausedByLines {
 			$links = null;
 		}
 		if ( !$links && $taintedness->isSafe() ) {
-			return $this->asMergedWith( $rightLines );
+			return $this->asMergedWith( $inputs );
 		}
 
-		if ( !$rightLines->nodes ) {
+		if ( !$inputs->nodes ) {
 			return $this->withAddedLines( $lines, $taintedness, $links );
 		}
 
 		$ret = $this->withAddedLines( $lines, $taintedness )
-			->asMergedWith( $rightLines );
+			->asMergedWith( $inputs );
 
 		if ( $links ) {
 			$ret = clone $ret;
