@@ -2261,6 +2261,7 @@ trait TaintednessBaseVisitor {
 			$linkedParameters = [];
 		}
 
+		$refErrorIsMerged = false;
 		if ( in_array( $refArgIndex, $linkedParameters, true ) ) {
 			// Special handling for the original by-ref variable: process it first for proper caused-by ordering.
 			$linkedParameters = array_diff( $linkedParameters, [ $refArgIndex ] );
@@ -2275,10 +2276,11 @@ trait TaintednessBaseVisitor {
 				$refArgIndex,
 				$refArgIndex
 			);
-			$addedError = $addedError->withAddedLines( $refCallLine, $refTaint );
+			// The lines of the callee give their value to the line of the call.
+			$addedError = $addedError->withAddedLinesFrom( $refError, $refCallLine, $refTaint );
+			$refErrorIsMerged = true;
 		}
 
-		$refErrorIsMerged = false;
 		foreach ( $linkedParameters as $paramIdx ) {
 			if ( !isset( $arguments[$paramIdx] ) || !$arguments[$paramIdx] instanceof Node ) {
 				// Optional parameter not passed here, or untainted literal.
@@ -2314,7 +2316,8 @@ trait TaintednessBaseVisitor {
 		}
 
 		// If the by-ref parameter is linked to itself, $addedError already has the lines of $refError that apply to
-		// the argument, with the taintedness and links of the argument. Do not merge $refError again, because this
+		// the argument, with the taintedness and links of the argument. If it is not linked to itself, $addedError
+		// already has $refError as the input of the line of the call. Do not merge $refError again, because this
 		// duplicates its lines.
 		$newAddedError = $refErrorIsMerged ? $addedError : $addedError->asMergedWith( $refError );
 		if ( $overrideTaint ) {
