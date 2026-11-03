@@ -101,6 +101,9 @@ trait TaintednessBaseVisitor {
 	 * @param int|null $roleArgIndex Index of the argument that the role refers to, if any
 	 * @param FunctionCausedByLines|null $inputs If given, the lines that give their value to the new lines of each
 	 * part, see {@see CausedByLines::withAddedLinesFrom}. If a part has inputs and no new taint, merge only the inputs.
+	 * @param FunctionCausedByLines|null $precedingLines If given, the lines that lead to the new sink lines of each
+	 * parameter, for example the lines of the argument. These lines are shown before the new sink lines. They do not
+	 * give taintedness to the new sink lines. Only these lines are preceding lines of the new sink lines.
 	 */
 	private function maybeAddFuncError(
 		FunctionInterface $func,
@@ -111,7 +114,8 @@ trait TaintednessBaseVisitor {
 		int $role = CausedByStep::ROLE_GENERIC,
 		?FunctionInterface $roleFunc = null,
 		?int $roleArgIndex = null,
-		?FunctionCausedByLines $inputs = null
+		?FunctionCausedByLines $inputs = null,
+		?FunctionCausedByLines $precedingLines = null
 	): void {
 		$roleFunc ??= $func;
 		if ( $reason instanceof CausedByStep ) {
@@ -135,7 +139,8 @@ trait TaintednessBaseVisitor {
 		// Also process the parameters that only have inputs, and no new taint.
 		$sinkKeys = array_unique( array_merge(
 			$addedTaint->getSinkParamKeysNoVariadic(),
-			$inputs?->getParamSinkKeysNoVariadic() ?? []
+			$inputs?->getParamSinkKeysNoVariadic() ?? [],
+			$precedingLines?->getParamSinkKeysNoVariadic() ?? []
 		) );
 		foreach ( $sinkKeys as $key ) {
 			if ( $reason || $allNewTaint->canOverrideNonVariadicParam( $key ) ) {
@@ -144,7 +149,8 @@ trait TaintednessBaseVisitor {
 					$key,
 					$newErrors,
 					$curTaint->has( SecurityCheckPlugin::ALL_EXEC_TAINT ) ? $curTaint->asExecToYesTaint() : $safeTaint,
-					$inputs?->getParamSinkLines( $key )
+					$inputs?->getParamSinkLines( $key ),
+					$precedingLines?->getParamSinkLines( $key )
 				);
 			}
 		}
@@ -166,7 +172,8 @@ trait TaintednessBaseVisitor {
 			}
 		}
 		$variadicIndex = $addedTaint->getVariadicParamIndex()
-			?? $inputs?->getVariadicParamIndex();
+			?? $inputs?->getVariadicParamIndex()
+			?? $precedingLines?->getVariadicParamIndex();
 		if ( $variadicIndex !== null && ( $reason || $allNewTaint->canOverrideVariadicParam() ) ) {
 			$sinkVariadic = $addedTaint->getVariadicParamSinkTaint();
 			$newErr = $newErr->withAddedVariadicParamSinkLines(
@@ -175,7 +182,8 @@ trait TaintednessBaseVisitor {
 				$sinkVariadic && $sinkVariadic->has( SecurityCheckPlugin::ALL_EXEC_TAINT )
 					? $sinkVariadic->asExecToYesTaint()
 					: $safeTaint,
-				$inputs?->getParamSinkLines( $variadicIndex )
+				$inputs?->getParamSinkLines( $variadicIndex ),
+				$precedingLines?->getParamSinkLines( $variadicIndex )
 			);
 			$newErr = $newErr->withAddedVariadicParamPreservedLines(
 				$variadicIndex,
@@ -200,20 +208,6 @@ trait TaintednessBaseVisitor {
 		}
 
 		self::setFuncCausedByRaw( $func, $newErr );
-	}
-
-	/**
-	 * @param FunctionInterface $func
-	 * @param FunctionCausedByLines $newError
-	 * @param FunctionTaintedness $allFuncTaint Used to check NO_OVERRIDE
-	 */
-	protected function mergeFuncError(
-		FunctionInterface $func,
-		FunctionCausedByLines $newError,
-		FunctionTaintedness $allFuncTaint
-	): void {
-		$curError = self::getFuncCausedByRaw( $func ) ?? FunctionCausedByLines::emptySingleton();
-		self::setFuncCausedByRaw( $func, $curError->asMergedWith( $newError, $allFuncTaint ) );
 	}
 
 	/**
@@ -1383,8 +1377,8 @@ trait TaintednessBaseVisitor {
 			$newFuncTaint = self::getFuncTaint( $method );
 			assert( $newFuncTaint !== null );
 
-			$this->mergeFuncError( $method, $funcArgError, $newFuncTaint );
-			// The lines of the sink give the EXEC taint to the new sink line.
+			// The lines of the argument lead to the new sink line. The lines of the sink give the EXEC taint to the
+			// new sink line.
 			$this->maybeAddFuncError(
 				$method,
 				null,
@@ -1394,7 +1388,8 @@ trait TaintednessBaseVisitor {
 				CausedByStep::ROLE_SINK,
 				$sinkCallee,
 				$sinkArgIndex,
-				$funcSinkError
+				$funcSinkError,
+				$funcArgError
 			);
 		}
 	}

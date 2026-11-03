@@ -77,23 +77,46 @@ class FunctionCausedByLines {
 	 * @param CausedByStep[] $lines
 	 * @param Taintedness $taint
 	 * @param CausedByLines|null $inputs If given, the lines that give their value to $lines.
+	 * @param CausedByLines|null $precedingLines If given, the lines that lead to $lines, for example the lines of an
+	 *   argument. These lines are shown before $lines. They do not give taintedness to $lines.
 	 */
 	public function withAddedParamSinkLines(
 		int $param,
 		array $lines,
 		Taintedness $taint,
-		?CausedByLines $inputs = null
+		?CausedByLines $inputs = null,
+		?CausedByLines $precedingLines = null
 	): self {
 		assert( $param !== $this->variadicParamIndex );
 		$curLines = $this->paramSinkLines[$param] ?? CausedByLines::emptySingleton();
 		$inputs ??= CausedByLines::emptySingleton();
-		$newLines = $curLines->withAddedLinesFrom( $inputs, $lines, $taint );
+		$newLines = self::addSinkLines( $curLines, $lines, $taint, $inputs, $precedingLines );
 		if ( $newLines === $curLines ) {
 			return $this;
 		}
 		$ret = clone $this;
 		$ret->paramSinkLines[$param] = $newLines;
 		return $ret;
+	}
+
+	/**
+	 * @param CausedByLines $cur
+	 * @param CausedByStep[] $lines
+	 * @param Taintedness $taint
+	 * @param CausedByLines $inputs
+	 * @param CausedByLines|null $precedingLines
+	 */
+	private static function addSinkLines(
+		CausedByLines $cur,
+		array $lines,
+		Taintedness $taint,
+		CausedByLines $inputs,
+		?CausedByLines $precedingLines
+	): CausedByLines {
+		if ( $precedingLines ) {
+			$cur = $cur->asMergedWith( $precedingLines );
+		}
+		return $cur->withAddedLinesFrom( $inputs, $lines, $taint );
 	}
 
 	/**
@@ -153,17 +176,19 @@ class FunctionCausedByLines {
 	 * @param CausedByStep[] $lines
 	 * @param Taintedness $taint
 	 * @param CausedByLines|null $inputs If given, the lines that give their value to $lines.
+	 * @param CausedByLines|null $precedingLines See {@see self::withAddedParamSinkLines}
 	 */
 	public function withAddedVariadicParamSinkLines(
 		int $param,
 		array $lines,
 		Taintedness $taint,
-		?CausedByLines $inputs = null
+		?CausedByLines $inputs = null,
+		?CausedByLines $precedingLines = null
 	): self {
 		assert( !isset( $this->paramSinkLines[$param] ) && !isset( $this->paramPreservedLines[$param] ) );
 		$curLines = $this->variadicParamSinkLines ?? CausedByLines::emptySingleton();
 		$inputs ??= CausedByLines::emptySingleton();
-		$newLines = $curLines->withAddedLinesFrom( $inputs, $lines, $taint );
+		$newLines = self::addSinkLines( $curLines, $lines, $taint, $inputs, $precedingLines );
 		if ( $newLines === $curLines ) {
 			return $this;
 		}
@@ -242,58 +267,6 @@ class FunctionCausedByLines {
 			return $this->variadicParamPreservedLines;
 		}
 		return CausedByLines::emptySingleton();
-	}
-
-	/**
-	 * @param FunctionCausedByLines $other
-	 * @param FunctionTaintedness $funcTaint To check NO_OVERRIDE
-	 */
-	public function asMergedWith( self $other, FunctionTaintedness $funcTaint ): self {
-		$ret = clone $this;
-		if ( $funcTaint->canOverrideOverall() ) {
-			$ret->genericLines = $ret->genericLines->asMergedWith( $other->genericLines );
-		}
-
-		foreach ( $other->paramSinkLines as $param => $lines ) {
-			if ( $funcTaint->canOverrideNonVariadicParam( $param ) ) {
-				if ( isset( $ret->paramSinkLines[$param] ) ) {
-					$ret->paramSinkLines[$param] = $ret->paramSinkLines[$param]->asMergedWith( $lines );
-				} else {
-					$ret->paramSinkLines[$param] = $lines;
-				}
-			}
-		}
-		foreach ( $other->paramPreservedLines as $param => $lines ) {
-			if ( $funcTaint->canOverrideNonVariadicParam( $param ) ) {
-				if ( isset( $ret->paramPreservedLines[$param] ) ) {
-					$ret->paramPreservedLines[$param] = $ret->paramPreservedLines[$param]->asMergedWith( $lines );
-				} else {
-					$ret->paramPreservedLines[$param] = $lines;
-				}
-			}
-		}
-		$variadicIndex = $other->variadicParamIndex;
-		if ( $variadicIndex !== null && $funcTaint->canOverrideVariadicParam() ) {
-			$ret->variadicParamIndex = $variadicIndex;
-			$sinkVariadic = $other->variadicParamSinkLines;
-			if ( $sinkVariadic ) {
-				if ( $ret->variadicParamSinkLines ) {
-					$ret->variadicParamSinkLines = $ret->variadicParamSinkLines->asMergedWith( $sinkVariadic );
-				} else {
-					$ret->variadicParamSinkLines = $sinkVariadic;
-				}
-			}
-			$preserveVariadic = $other->variadicParamPreservedLines;
-			if ( $preserveVariadic ) {
-				if ( $ret->variadicParamPreservedLines ) {
-					$ret->variadicParamPreservedLines = $this->variadicParamPreservedLines
-						->asMergedWith( $preserveVariadic );
-				} else {
-					$ret->variadicParamPreservedLines = $preserveVariadic;
-				}
-			}
-		}
-		return $ret;
 	}
 
 	/**
