@@ -22,6 +22,10 @@ readonly class CausedByEntry {
 	 * @param int $dimDepth Only used for assignments; depth of the array index access on the LHS.
 	 */
 	public function asMergedWith( self $other, int $dimDepth = 0 ): self {
+		if ( $other === $this ) {
+			return $this;
+		}
+
 		$newTaint = $dimDepth
 			? $this->taintedness->asMergedForAssignment( $other->taintedness, $dimDepth )
 			: $this->taintedness->asMergedWith( $other->taintedness );
@@ -37,5 +41,9 @@ readonly class CausedByEntry {
 			$newLinks = $curLinks;
 		}
 		return new self( $newTaint, $newLinks );
+	}
+
+	public function isEmpty(): bool {
+		return $this->taintedness->isSafe() && ( !$this->links || $this->links->isEmpty() );
 	}
 }

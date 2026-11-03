@@ -32,6 +32,10 @@ class CausedByLines {
 	 * @param MethodLinks|null $links
 	 */
 	public function withAddedLines( array $lines, Taintedness $taintedness, ?MethodLinks $links = null ): self {
+		if ( !$lines ) {
+			return $this;
+		}
+
 		if ( $links && $links->isEmpty() ) {
 			$links = null;
 		}
@@ -401,11 +405,10 @@ class CausedByLines {
 	 * @param int $dimDepth Only used for assignments; depth of the array index access on the LHS.
 	 */
 	public function asMergedWith( self $other, int $dimDepth = 0 ): self {
-		$emptySingleton = self::emptySingleton();
-		if ( $this === $emptySingleton ) {
+		if ( !$this->nodes ) {
 			return $other;
 		}
-		if ( $other === $emptySingleton ) {
+		if ( !$other->nodes ) {
 			return $this;
 		}
 
@@ -415,7 +418,7 @@ class CausedByLines {
 			$ret->nodes = $other->nodes;
 			return $ret;
 		}
-		if ( !$other->nodes || self::getArraySubsetIdx( $ret->nodes, $other->nodes ) !== false ) {
+		if ( self::getArraySubsetIdx( $ret->nodes, $other->nodes ) !== false ) {
 			return $ret;
 		}
 
@@ -478,7 +481,8 @@ class CausedByLines {
 	}
 
 	/**
-	 * Returns a copy of $this, where $mapper changes each entry. If $mapper returns null, the entry is removed.
+	 * Returns a copy of $this, where $mapper changes each entry. If $mapper returns null or an empty entry,
+	 * then the entry is removed.
 	 *
 	 * @param callable(Taintedness,MethodLinks|null):(CausedByEntry|null) $mapper
 	 */
@@ -486,14 +490,22 @@ class CausedByLines {
 		if ( !$this->nodes ) {
 			return $this;
 		}
-		$ret = new self;
+
+		$newNodes = [];
 		foreach ( $this->nodes as $node ) {
 			$entry = $node->getEntry();
 			$newEntry = $mapper( $entry->taintedness, $entry->links );
-			if ( $newEntry ) {
-				$ret->nodes[] = $node->withEntry( $newEntry );
+			if ( $newEntry && !$newEntry->isEmpty() ) {
+				$newNodes[] = $node->withEntry( $newEntry );
 			}
 		}
+
+		if ( !$newNodes ) {
+			return self::emptySingleton();
+		}
+
+		$ret = new self;
+		$ret->nodes = $newNodes;
 		return $ret;
 	}
 
