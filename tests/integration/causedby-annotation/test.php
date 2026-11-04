@@ -39,3 +39,14 @@ function preserveHtmlAnnotatedAddYes( $par ) {
 }
 echo preserveHtmlAnnotatedAddYes( $_GET['a'] ); // Must have lines 38, 37 and annotation (not 36)
 shell_exec( preserveHtmlAnnotatedAddYes( $_GET['a'] ) ); // Must have lines 38, 37 (not 36 and annotation)
+
+/**
+ * @return-taint none
+ */
+function returnTaintNoneWithParam( $par ) {
+	$x = $par;
+	$y = $x . 'foo';
+	return $y;
+}
+// The annotation has no effect on the parameter. Must have lines 47, 48 and 49.
+echo returnTaintNoneWithParam( $_GET['a'] );

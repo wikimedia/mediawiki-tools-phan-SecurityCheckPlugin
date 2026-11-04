@@ -206,8 +206,7 @@ class FunctionCausedByLines {
 	 */
 	public function asMergedWith( self $other, FunctionTaintedness $funcTaint ): self {
 		$ret = clone $this;
-		$canOverrideOverall = $funcTaint->canOverrideOverall();
-		if ( $canOverrideOverall ) {
+		if ( $funcTaint->canOverrideOverall() ) {
 			$ret->genericLines = $ret->genericLines->asMergedWith( $other->genericLines );
 		}
 
@@ -220,14 +219,12 @@ class FunctionCausedByLines {
 				}
 			}
 		}
-		if ( $canOverrideOverall ) {
-			foreach ( $other->paramPreservedLines as $param => $lines ) {
-				if ( $funcTaint->canOverrideNonVariadicParam( $param ) ) {
-					if ( isset( $ret->paramPreservedLines[$param] ) ) {
-						$ret->paramPreservedLines[$param] = $ret->paramPreservedLines[$param]->asMergedWith( $lines );
-					} else {
-						$ret->paramPreservedLines[$param] = $lines;
-					}
+		foreach ( $other->paramPreservedLines as $param => $lines ) {
+			if ( $funcTaint->canOverrideNonVariadicParam( $param ) ) {
+				if ( isset( $ret->paramPreservedLines[$param] ) ) {
+					$ret->paramPreservedLines[$param] = $ret->paramPreservedLines[$param]->asMergedWith( $lines );
+				} else {
+					$ret->paramPreservedLines[$param] = $lines;
 				}
 			}
 		}
@@ -242,15 +239,13 @@ class FunctionCausedByLines {
 					$ret->variadicParamSinkLines = $sinkVariadic;
 				}
 			}
-			if ( $canOverrideOverall ) {
-				$preserveVariadic = $other->variadicParamPreservedLines;
-				if ( $preserveVariadic ) {
-					if ( $ret->variadicParamPreservedLines ) {
-						$ret->variadicParamPreservedLines = $this->variadicParamPreservedLines
-							->asMergedWith( $preserveVariadic );
-					} else {
-						$ret->variadicParamPreservedLines = $preserveVariadic;
-					}
+			$preserveVariadic = $other->variadicParamPreservedLines;
+			if ( $preserveVariadic ) {
+				if ( $ret->variadicParamPreservedLines ) {
+					$ret->variadicParamPreservedLines = $this->variadicParamPreservedLines
+						->asMergedWith( $preserveVariadic );
+				} else {
+					$ret->variadicParamPreservedLines = $preserveVariadic;
 				}
 			}
 		}
