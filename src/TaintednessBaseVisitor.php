@@ -99,8 +99,8 @@ trait TaintednessBaseVisitor {
 	 * @param int $role Role of the new caused-by lines with respect to $func, see CausedByStep::ROLE_*
 	 * @param FunctionInterface|null $roleFunc Function that the role refers to, if it is not $func
 	 * @param int|null $roleArgIndex Index of the argument that the role refers to, if any
-	 * @param CausedByLines|null $genericInputs If given, the lines that give the overall taintedness to the new
-	 * generic lines. These come after the new lines.
+	 * @param FunctionCausedByLines|null $inputs If given, the lines that give their value to the new lines of each
+	 * part, see {@see CausedByLines::withAddedLinesFrom}. If a part has inputs and no new taint, merge only the inputs.
 	 */
 	private function maybeAddFuncError(
 		FunctionInterface $func,
@@ -111,7 +111,7 @@ trait TaintednessBaseVisitor {
 		int $role = CausedByStep::ROLE_GENERIC,
 		?FunctionInterface $roleFunc = null,
 		?int $roleArgIndex = null,
-		?CausedByLines $genericInputs = null
+		?FunctionCausedByLines $inputs = null
 	): void {
 		$roleFunc ??= $func;
 		if ( $reason instanceof CausedByStep ) {
@@ -125,56 +125,78 @@ trait TaintednessBaseVisitor {
 		}
 
 		$hasReturnLinks = $returnLinks && !$returnLinks->isEmpty();
+		$safeTaint = Taintedness::safeSingleton();
 
 		// Future TODO: we might consider using PreservedTaintedness from the funcs instead of MethodLinks, but using
 		// links is more consistent with what we do for non-function causedby lines.
 
 		$newErr = self::getFuncCausedByRaw( $func ) ?? FunctionCausedByLines::emptySingleton();
 
-		foreach ( $addedTaint->getSinkParamKeysNoVariadic() as $key ) {
+		// Also process the parameters that only have inputs, and no new taint.
+		$sinkKeys = array_unique( array_merge(
+			$addedTaint->getSinkParamKeysNoVariadic(),
+			$inputs?->getParamSinkKeysNoVariadic() ?? []
+		) );
+		foreach ( $sinkKeys as $key ) {
 			if ( $reason || $allNewTaint->canOverrideNonVariadicParam( $key ) ) {
 				$curTaint = $addedTaint->getParamSinkTaint( $key );
-				if ( $curTaint->has( SecurityCheckPlugin::ALL_EXEC_TAINT ) ) {
-					$newErr = $newErr->withAddedParamSinkLines( $key, $newErrors, $curTaint->asExecToYesTaint() );
-				}
+				$newErr = $newErr->withAddedParamSinkLines(
+					$key,
+					$newErrors,
+					$curTaint->has( SecurityCheckPlugin::ALL_EXEC_TAINT ) ? $curTaint->asExecToYesTaint() : $safeTaint,
+					$inputs?->getParamSinkLines( $key )
+				);
 			}
 		}
-		foreach ( $addedTaint->getPreserveParamKeysNoVariadic() as $key ) {
-			if ( $hasReturnLinks && ( $reason || $allNewTaint->canOverrideNonVariadicParam( $key ) ) ) {
+		$preservedKeys = array_unique( array_merge(
+			$hasReturnLinks ? $addedTaint->getPreserveParamKeysNoVariadic() : [],
+			$inputs?->getParamPreservedKeysNoVariadic() ?? []
+		) );
+		foreach ( $preservedKeys as $key ) {
+			if ( $reason || $allNewTaint->canOverrideNonVariadicParam( $key ) ) {
 				$newErr = $newErr->withAddedParamPreservedLines(
 					$key,
 					$newErrors,
-					Taintedness::safeSingleton(),
-					$returnLinks->asFilteredForFuncAndParam( $func, $key )
+					$safeTaint,
+					$hasReturnLinks && $addedTaint->hasParamPreserve( $key )
+						? $returnLinks->asFilteredForFuncAndParam( $func, $key )
+						: null,
+					$inputs?->getParamPreservedLines( $key )
 				);
 			}
 		}
-		$variadicIndex = $addedTaint->getVariadicParamIndex();
+		$variadicIndex = $addedTaint->getVariadicParamIndex()
+			?? $inputs?->getVariadicParamIndex();
 		if ( $variadicIndex !== null && ( $reason || $allNewTaint->canOverrideVariadicParam() ) ) {
 			$sinkVariadic = $addedTaint->getVariadicParamSinkTaint();
-			if ( $sinkVariadic && $sinkVariadic->has( SecurityCheckPlugin::ALL_EXEC_TAINT ) ) {
-				$newErr = $newErr->withAddedVariadicParamSinkLines(
-					$variadicIndex,
-					$newErrors,
-					$sinkVariadic->asExecToYesTaint()
-				);
-			}
-			if ( $hasReturnLinks ) {
-				$newErr = $newErr->withAddedVariadicParamPreservedLines(
-					$variadicIndex,
-					$newErrors,
-					Taintedness::safeSingleton(),
-					$returnLinks->asFilteredForFuncAndParam( $func, $variadicIndex )
-				);
-			}
+			$newErr = $newErr->withAddedVariadicParamSinkLines(
+				$variadicIndex,
+				$newErrors,
+				$sinkVariadic && $sinkVariadic->has( SecurityCheckPlugin::ALL_EXEC_TAINT )
+					? $sinkVariadic->asExecToYesTaint()
+					: $safeTaint,
+				$inputs?->getParamSinkLines( $variadicIndex )
+			);
+			$newErr = $newErr->withAddedVariadicParamPreservedLines(
+				$variadicIndex,
+				$newErrors,
+				$safeTaint,
+				$hasReturnLinks && $addedTaint->getVariadicParamIndex() !== null
+					? $returnLinks->asFilteredForFuncAndParam( $func, $variadicIndex )
+					: null,
+				$inputs?->getParamPreservedLines( $variadicIndex )
+			);
 		}
 
-		$curTaint = $addedTaint->getOverall();
-		if ( ( $reason || $allNewTaint->canOverrideOverall() ) && $curTaint->has( SecurityCheckPlugin::ALL_TAINT ) ) {
+		if ( $reason || $allNewTaint->canOverrideOverall() ) {
+			$curTaint = $addedTaint->getOverall();
 			// Note, the generic error shouldn't have any link
-			$newErr = $newErr->withAddedGenericLines( $newErrors, $curTaint, null, $genericInputs );
-		} elseif ( $genericInputs && $allNewTaint->canOverrideOverall() ) {
-			$newErr = $newErr->withMergedGenericLines( $genericInputs );
+			$newErr = $newErr->withAddedGenericLines(
+				$newErrors,
+				$curTaint->has( SecurityCheckPlugin::ALL_TAINT ) ? $curTaint : $safeTaint,
+				null,
+				$inputs?->getGenericLines()
+			);
 		}
 
 		self::setFuncCausedByRaw( $func, $newErr );
@@ -1362,6 +1384,7 @@ trait TaintednessBaseVisitor {
 			assert( $newFuncTaint !== null );
 
 			$this->mergeFuncError( $method, $funcArgError, $newFuncTaint );
+			// The lines of the sink give the EXEC taint to the new sink line.
 			$this->maybeAddFuncError(
 				$method,
 				null,
@@ -1370,9 +1393,9 @@ trait TaintednessBaseVisitor {
 				null,
 				CausedByStep::ROLE_SINK,
 				$sinkCallee,
-				$sinkArgIndex
+				$sinkArgIndex,
+				$funcSinkError
 			);
-			$this->mergeFuncError( $method, $funcSinkError, $newFuncTaint );
 		}
 	}
 

@@ -48,7 +48,7 @@ class FunctionCausedByLines {
 	 * @param CausedByStep[] $lines
 	 * @param Taintedness $taint
 	 * @param ?MethodLinks $links
-	 * @param CausedByLines|null $inputs If given, the lines that give $taint to $lines. These come after $lines.
+	 * @param CausedByLines|null $inputs If given, the lines that give their value to $lines.
 	 */
 	public function withAddedGenericLines(
 		array $lines,
@@ -56,15 +56,19 @@ class FunctionCausedByLines {
 		?MethodLinks $links = null,
 		?CausedByLines $inputs = null
 	): self {
-		$ret = clone $this;
 		$inputs ??= CausedByLines::emptySingleton();
-		$ret->genericLines = $this->genericLines->withAddedLinesFrom( $inputs, $lines, $taint, $links );
+		$newLines = $this->genericLines->withAddedLinesFrom( $inputs, $lines, $taint, $links );
+		if ( $newLines === $this->genericLines ) {
+			return $this;
+		}
+		$ret = clone $this;
+		$ret->genericLines = $newLines;
 		return $ret;
 	}
 
-	public function withMergedGenericLines( CausedByLines $lines ): self {
+	public function withGenericLines( CausedByLines $lines ): self {
 		$ret = clone $this;
-		$ret->genericLines = $this->genericLines->asMergedWith( $lines );
+		$ret->genericLines = $lines;
 		return $ret;
 	}
 
@@ -72,14 +76,23 @@ class FunctionCausedByLines {
 	 * @param int $param
 	 * @param CausedByStep[] $lines
 	 * @param Taintedness $taint
+	 * @param CausedByLines|null $inputs If given, the lines that give their value to $lines.
 	 */
-	public function withAddedParamSinkLines( int $param, array $lines, Taintedness $taint ): self {
+	public function withAddedParamSinkLines(
+		int $param,
+		array $lines,
+		Taintedness $taint,
+		?CausedByLines $inputs = null
+	): self {
 		assert( $param !== $this->variadicParamIndex );
-		$ret = clone $this;
-		if ( !isset( $ret->paramSinkLines[$param] ) ) {
-			$ret->paramSinkLines[$param] = CausedByLines::emptySingleton();
+		$curLines = $this->paramSinkLines[$param] ?? CausedByLines::emptySingleton();
+		$inputs ??= CausedByLines::emptySingleton();
+		$newLines = $curLines->withAddedLinesFrom( $inputs, $lines, $taint );
+		if ( $newLines === $curLines ) {
+			return $this;
 		}
-		$ret->paramSinkLines[$param] = $ret->paramSinkLines[$param]->withAddedLines( $lines, $taint );
+		$ret = clone $this;
+		$ret->paramSinkLines[$param] = $newLines;
 		return $ret;
 	}
 
@@ -88,20 +101,24 @@ class FunctionCausedByLines {
 	 * @param CausedByStep[] $lines
 	 * @param Taintedness $taint
 	 * @param ?MethodLinks $links
+	 * @param CausedByLines|null $inputs If given, the lines that give their value to $lines.
 	 */
 	public function withAddedParamPreservedLines(
 		int $param,
 		array $lines,
 		Taintedness $taint,
-		?MethodLinks $links = null
+		?MethodLinks $links = null,
+		?CausedByLines $inputs = null
 	): self {
 		assert( $param !== $this->variadicParamIndex );
-		$ret = clone $this;
-		if ( !isset( $ret->paramPreservedLines[$param] ) ) {
-			$ret->paramPreservedLines[$param] = CausedByLines::emptySingleton();
+		$curLines = $this->paramPreservedLines[$param] ?? CausedByLines::emptySingleton();
+		$inputs ??= CausedByLines::emptySingleton();
+		$newLines = $curLines->withAddedLinesFrom( $inputs, $lines, $taint, $links );
+		if ( $newLines === $curLines ) {
+			return $this;
 		}
-		$ret->paramPreservedLines[$param] = $ret->paramPreservedLines[$param]
-			->withAddedLines( $lines, $taint, $links );
+		$ret = clone $this;
+		$ret->paramPreservedLines[$param] = $newLines;
 		return $ret;
 	}
 
@@ -135,19 +152,24 @@ class FunctionCausedByLines {
 	 * @param int $param
 	 * @param CausedByStep[] $lines
 	 * @param Taintedness $taint
+	 * @param CausedByLines|null $inputs If given, the lines that give their value to $lines.
 	 */
 	public function withAddedVariadicParamSinkLines(
 		int $param,
 		array $lines,
-		Taintedness $taint
+		Taintedness $taint,
+		?CausedByLines $inputs = null
 	): self {
 		assert( !isset( $this->paramSinkLines[$param] ) && !isset( $this->paramPreservedLines[$param] ) );
+		$curLines = $this->variadicParamSinkLines ?? CausedByLines::emptySingleton();
+		$inputs ??= CausedByLines::emptySingleton();
+		$newLines = $curLines->withAddedLinesFrom( $inputs, $lines, $taint );
+		if ( $newLines === $curLines ) {
+			return $this;
+		}
 		$ret = clone $this;
 		$ret->variadicParamIndex = $param;
-		if ( !$ret->variadicParamSinkLines ) {
-			$ret->variadicParamSinkLines = CausedByLines::emptySingleton();
-		}
-		$ret->variadicParamSinkLines = $ret->variadicParamSinkLines->withAddedLines( $lines, $taint );
+		$ret->variadicParamSinkLines = $newLines;
 		return $ret;
 	}
 
@@ -156,22 +178,44 @@ class FunctionCausedByLines {
 	 * @param CausedByStep[] $lines
 	 * @param Taintedness $taint
 	 * @param ?MethodLinks $links
+	 * @param CausedByLines|null $inputs If given, the lines that give their value to $lines.
 	 */
 	public function withAddedVariadicParamPreservedLines(
 		int $param,
 		array $lines,
 		Taintedness $taint,
-		?MethodLinks $links = null
+		?MethodLinks $links = null,
+		?CausedByLines $inputs = null
 	): self {
 		assert( !isset( $this->paramSinkLines[$param] ) && !isset( $this->paramPreservedLines[$param] ) );
+		$curLines = $this->variadicParamPreservedLines ?? CausedByLines::emptySingleton();
+		$inputs ??= CausedByLines::emptySingleton();
+		$newLines = $curLines->withAddedLinesFrom( $inputs, $lines, $taint, $links );
+		if ( $newLines === $curLines ) {
+			return $this;
+		}
 		$ret = clone $this;
 		$ret->variadicParamIndex = $param;
-		if ( !$ret->variadicParamPreservedLines ) {
-			$ret->variadicParamPreservedLines = CausedByLines::emptySingleton();
-		}
-		$ret->variadicParamPreservedLines = $ret->variadicParamPreservedLines
-			->withAddedLines( $lines, $taint, $links );
+		$ret->variadicParamPreservedLines = $newLines;
 		return $ret;
+	}
+
+	/**
+	 * @return int[]
+	 */
+	public function getParamSinkKeysNoVariadic(): array {
+		return array_keys( $this->paramSinkLines );
+	}
+
+	/**
+	 * @return int[]
+	 */
+	public function getParamPreservedKeysNoVariadic(): array {
+		return array_keys( $this->paramPreservedLines );
+	}
+
+	public function getVariadicParamIndex(): ?int {
+		return $this->variadicParamIndex;
 	}
 
 	public function getParamSinkLines( int $param ): CausedByLines {

@@ -934,20 +934,19 @@ class TaintednessVisitor extends PluginAwarePostAnalysisVisitor {
 			$newFuncTaint = self::getFuncTaint( $func );
 			assert( $newFuncTaint !== null );
 
-			$returnRole = CausedByStep::ROLE_RETURN;
+			// The lines of the returned expression give their value to the return line.
+			$funcError = $funcError->withGenericLines( $retError->getLinesForGenericReturn() );
 			$this->maybeAddFuncError(
 				$func,
 				null,
-				$paramTaint->withoutPreserved(),
+				$paramTaint,
 				$newFuncTaint,
+				$links,
+				CausedByStep::ROLE_RETURN,
 				null,
-				$returnRole,
 				null,
-				null,
-				$retError->getLinesForGenericReturn()
+				$funcError
 			);
-			$this->mergeFuncError( $func, $funcError, $newFuncTaint );
-			$this->maybeAddFuncError( $func, null, $paramTaint->asOnlyPreserved(), $newFuncTaint, $links, $returnRole );
 		} else {
 			$this->addFuncTaint( $func, $paramTaint );
 		}
