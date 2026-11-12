@@ -154,6 +154,13 @@ class TaintednessVisitor extends PluginAwarePostAnalysisVisitor {
 	}
 
 	/**
+	 * Remove all the cached taintedness data for AST nodes.
+	 */
+	public static function clearNodeTaintCache(): void {
+		self::$nodeTaintCache = null;
+	}
+
+	/**
 	 * Sets $this->curTaint to UNKNOWN. Shorthand to filter the usages of curTaint.
 	 */
 	private function setCurTaintUnknown(): void {

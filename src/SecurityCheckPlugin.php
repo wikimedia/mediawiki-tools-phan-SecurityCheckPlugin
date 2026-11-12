@@ -24,6 +24,7 @@ use Phan\Language\FQSEN\FullyQualifiedFunctionLikeName;
 use Phan\Language\FQSEN\FullyQualifiedMethodName;
 use Phan\Language\Scope;
 use Phan\PluginV3;
+use Phan\PluginV3\AfterAnalyzeFileCapability;
 use Phan\PluginV3\AnalyzeLiteralStatementCapability;
 use Phan\PluginV3\BeforeLoopBodyAnalysisCapability;
 use Phan\PluginV3\MergeVariableInfoCapability;
@@ -39,7 +40,8 @@ abstract class SecurityCheckPlugin extends PluginV3 implements
 	PreAnalyzeNodeCapability,
 	BeforeLoopBodyAnalysisCapability,
 	MergeVariableInfoCapability,
-	AnalyzeLiteralStatementCapability
+	AnalyzeLiteralStatementCapability,
+	AfterAnalyzeFileCapability
 {
 	use TaintednessAccessorsTrait;
 
@@ -274,6 +276,20 @@ abstract class SecurityCheckPlugin extends PluginV3 implements
 				self::setCausedByRaw( $variable, $error );
 			}
 		};
+	}
+
+	/**
+	 * Clear the taintedness cache of AST nodes when the analysis of a file is complete. Phan keeps the nodes of
+	 * function declarations from the parse phase, and we analyze these nodes again for each call. If we do not clear
+	 * the cache, the cache of these nodes needlessly uses memory until the end of the run.
+	 * Note that node trees are analyzed in post order, so children are visited before parents. Therefore, a new
+	 * analysis of say a method body still wouldn't be able to reuse the cache, as it would get overwritten before being
+	 * read.
+	 * @inheritDoc
+	 * @suppress PhanUnusedPublicMethodParameter
+	 */
+	public function afterAnalyzeFile( CodeBase $code_base, Context $context, string $file_contents, Node $node ): void {
+		TaintednessVisitor::clearNodeTaintCache();
 	}
 
 	/**
