@@ -28,6 +28,12 @@ class Taintedness {
 	private $unknownDimsTaint;
 
 	/**
+	 * @var self[] Shared instances without a shape, with the flags as key. Instances are never changed after they are
+	 * returned, so they can be shared. This reduces memory usage, because most objects do not have a shape.
+	 */
+	private static array $sharedInstances = [];
+
+	/**
 	 * @param int $val One of the class constants
 	 */
 	public function __construct( int $val ) {
@@ -37,23 +43,34 @@ class Taintedness {
 	// Common creation shortcuts
 
 	public static function safeSingleton(): self {
-		static $singleton;
-		if ( !$singleton ) {
-			$singleton = new self( SecurityCheckPlugin::NO_TAINT );
-		}
-		return $singleton;
+		return self::newFromFlags( SecurityCheckPlugin::NO_TAINT );
 	}
 
 	public static function unknownSingleton(): self {
-		static $singleton;
-		if ( !$singleton ) {
-			$singleton = new self( SecurityCheckPlugin::UNKNOWN_TAINT );
-		}
-		return $singleton;
+		return self::newFromFlags( SecurityCheckPlugin::UNKNOWN_TAINT );
 	}
 
 	public static function newTainted(): self {
-		return new self( SecurityCheckPlugin::YES_TAINT );
+		return self::newFromFlags( SecurityCheckPlugin::YES_TAINT );
+	}
+
+	/**
+	 * Get an object without a shape, with the given flags. The object can be shared.
+	 */
+	public static function newFromFlags( int $flags ): self {
+		self::$sharedInstances[$flags] ??= new self( $flags );
+		return self::$sharedInstances[$flags];
+	}
+
+	/**
+	 * Get the shared instance that is equal to $this if $this has no shape, or $this otherwise.
+	 */
+	private function asShared(): self {
+		if ( $this->dimTaint || $this->unknownDimsTaint || $this->keysTaint ) {
+			return $this;
+		}
+		self::$sharedInstances[$this->flags] ??= $this;
+		return self::$sharedInstances[$this->flags];
 	}
 
 	/**
@@ -94,7 +111,7 @@ class Taintedness {
 	 * Get a flattened version of this object, with any taint from keys etc. collapsed into flags
 	 */
 	public function asCollapsed(): self {
-		return new self( $this->get() );
+		return self::newFromFlags( $this->get() );
 	}
 
 	/**
@@ -111,7 +128,7 @@ class Taintedness {
 				$ret->unknownDimsTaint = $ret->unknownDimsTaint->asMergedWith( $keyTaint );
 			}
 		}
-		return $ret;
+		return $ret->asShared();
 	}
 
 	/**
@@ -135,7 +152,7 @@ class Taintedness {
 		$ret = clone $this;
 		// TODO: Should this clear UNKNOWN_TAINT if its present only in one of the args?
 		$ret->flags |= $other;
-		return $ret;
+		return $ret->asShared();
 	}
 
 	/**
@@ -183,7 +200,7 @@ class Taintedness {
 			$ret->dimTaint[$k] = $val->withOnly( $other );
 		}
 
-		return $ret;
+		return $ret->asShared();
 	}
 
 	/**
@@ -248,7 +265,7 @@ class Taintedness {
 			// this branch will not run because 'foo' still contributes sql taint.
 			$ret->flags &= ~SecurityCheckPlugin::SQL_NUMKEY_TAINT;
 		}
-		return $ret;
+		return $ret->asShared();
 	}
 
 	/**
@@ -272,7 +289,7 @@ class Taintedness {
 			}
 		}
 
-		return $ret;
+		return $ret->asShared();
 	}
 
 	// Offsets taintedness
@@ -293,7 +310,7 @@ class Taintedness {
 			$ret->unknownDimsTaint = $ret->unknownDimsTaint->asMergedWith( $value );
 		}
 
-		return $ret;
+		return $ret->asShared();
 	}
 
 	/**
@@ -302,7 +319,7 @@ class Taintedness {
 	public function withAddedKeysTaintedness( int $value ): self {
 		$ret = clone $this;
 		$ret->keysTaint |= $value;
-		return $ret;
+		return $ret->asShared();
 	}
 
 	public function asMergedForAssignment( self $other, int $depth ): self {
@@ -322,7 +339,7 @@ class Taintedness {
 				? $ret->dimTaint[$k]->asMergedForAssignment( $v, $depth - 1 )
 				: $v;
 		}
-		return $ret;
+		return $ret->asShared();
 	}
 
 	/**
@@ -341,7 +358,7 @@ class Taintedness {
 		// This is not recursive because array addition isn't
 		$ret->dimTaint += $other->dimTaint;
 
-		return $ret;
+		return $ret->asShared();
 	}
 
 	/**
@@ -359,17 +376,18 @@ class Taintedness {
 		}
 		if ( isset( $this->dimTaint[$offset] ) ) {
 			if ( $this->unknownDimsTaint ) {
-				$ret = $this->dimTaint[$offset]->asMergedWith( $this->unknownDimsTaint );
+				// Clone the result, because it can be a shared instance.
+				$ret = clone $this->dimTaint[$offset]->asMergedWith( $this->unknownDimsTaint );
 			} else {
 				$ret = clone $this->dimTaint[$offset];
 			}
 		} elseif ( $this->unknownDimsTaint ) {
 			$ret = clone $this->unknownDimsTaint;
 		} else {
-			return new self( $this->flags );
+			return self::newFromFlags( $this->flags );
 		}
 		$ret->flags |= $this->flags;
-		return $ret;
+		return $ret->asShared();
 	}
 
 	/**
@@ -389,13 +407,13 @@ class Taintedness {
 		} else {
 			$ret->dimTaint[$offset] = $this;
 		}
-		return $ret;
+		return $ret->asShared();
 	}
 
 	public function asMovedToKeys(): self {
 		$ret = new self( SecurityCheckPlugin::NO_TAINT );
 		$ret->keysTaint = $this->get();
-		return $ret;
+		return $ret->asShared();
 	}
 
 	/**
@@ -411,7 +429,7 @@ class Taintedness {
 		foreach ( $this->dimTaint as $val ) {
 			$ret = $ret->asMergedWith( $val );
 		}
-		return $ret;
+		return $ret->asShared();
 	}
 
 	/**
@@ -430,7 +448,7 @@ class Taintedness {
 			// this branch will not run because 'foo' still contributes sql taint.
 			$ret->flags &= ~SecurityCheckPlugin::SQL_NUMKEY_TAINT;
 		}
-		return $ret;
+		return $ret->asShared();
 	}
 
 	/**
@@ -440,21 +458,21 @@ class Taintedness {
 		$ret = clone $this;
 		$ret->keysTaint = SecurityCheckPlugin::NO_TAINT;
 		if ( !$ret->dimTaint ) {
-			return $ret;
+			return $ret->asShared();
 		}
 		$ret->unknownDimsTaint ??= self::safeSingleton();
 		foreach ( $ret->dimTaint as $dim => $taint ) {
 			$ret->unknownDimsTaint = $ret->unknownDimsTaint->asMergedWith( $taint );
 			unset( $ret->dimTaint[$dim] );
 		}
-		return $ret;
+		return $ret->asShared();
 	}
 
 	/**
 	 * Get a representation of this taint to be used in a foreach assignment for the key
 	 */
 	public function asKeyForForeach(): self {
-		return new self( ( $this->keysTaint | $this->flags ) & ~SecurityCheckPlugin::SQL_NUMKEY_TAINT );
+		return self::newFromFlags( ( $this->keysTaint | $this->flags ) & ~SecurityCheckPlugin::SQL_NUMKEY_TAINT );
 	}
 
 	/**
@@ -473,7 +491,7 @@ class Taintedness {
 			}
 		}
 
-		return $ret;
+		return $ret->asShared();
 	}
 
 	/**
@@ -497,7 +515,7 @@ class Taintedness {
 				unset( $ret->dimTaint[$k] );
 			}
 		}
-		return $ret;
+		return $ret->asShared();
 	}
 
 	// Conversion/checks shortcuts
@@ -540,7 +558,7 @@ class Taintedness {
 		foreach ( $this->dimTaint as $k => $val ) {
 			$ret->dimTaint[$k] = $val->asExecToYesTaint();
 		}
-		return $ret;
+		return $ret->asShared();
 	}
 
 	/**
@@ -560,7 +578,7 @@ class Taintedness {
 		foreach ( $this->dimTaint as $k => $val ) {
 			$ret->dimTaint[$k] = $val->asYesToExecTaint();
 		}
-		return $ret;
+		return $ret->asShared();
 	}
 
 	/**
@@ -620,7 +638,7 @@ class Taintedness {
 				$links->asKeyForForeach()->asTaintednessForBackprop( $this->keysTaint, $func, $param )
 			);
 		}
-		return $ret;
+		return $ret->asShared();
 	}
 
 	/**
@@ -638,7 +656,7 @@ class Taintedness {
 		if ( $ret->keysTaint & SecurityCheckPlugin::SQL_TAINT ) {
 			$ret->keysTaint |= SecurityCheckPlugin::SQL_NUMKEY_TAINT;
 		}
-		return $ret;
+		return $ret->asShared();
 	}
 
 	/**
