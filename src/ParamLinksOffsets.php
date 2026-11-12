@@ -20,16 +20,30 @@ class ParamLinksOffsets {
 	/** @var int */
 	private $keysFlags = SecurityCheckPlugin::NO_TAINT;
 
+	/**
+	 * @var self[] Shared instances that only have own flags, with the flags as key. Instances are never changed after
+	 * they are returned, so they can be shared.
+	 */
+	private static array $sharedInstances = [];
+
 	public function __construct( int $flags ) {
 		$this->ownFlags = $flags;
 	}
 
 	public static function getInstance( int $flags ): self {
-		static $singletons = [];
-		if ( !isset( $singletons[$flags] ) ) {
-			$singletons[$flags] = new self( $flags );
+		self::$sharedInstances[$flags] ??= new self( $flags );
+		return self::$sharedInstances[$flags];
+	}
+
+	/**
+	 * Get the shared instance that is equal to $this if $this only has own flags, or $this otherwise.
+	 */
+	private function asShared(): self {
+		if ( $this->dims || $this->unknown || $this->keysFlags ) {
+			return $this;
 		}
-		return $singletons[$flags];
+		self::$sharedInstances[$this->ownFlags] ??= $this;
+		return self::$sharedInstances[$this->ownFlags];
 	}
 
 	public function asMergedWith( self $other ): self {
@@ -54,7 +68,7 @@ class ParamLinksOffsets {
 		}
 		$ret->keysFlags |= $other->keysFlags;
 
-		return $ret;
+		return $ret->asShared();
 	}
 
 	public function withoutShape( self $other ): self {
@@ -70,7 +84,7 @@ class ParamLinksOffsets {
 			$ret->unknown = $ret->unknown->withoutShape( $other->unknown );
 		}
 		$ret->keysFlags &= ~$other->keysFlags;
-		return $ret;
+		return $ret->asShared();
 	}
 
 	/**
@@ -88,7 +102,7 @@ class ParamLinksOffsets {
 		}
 
 		if ( $ret->ownFlags === SecurityCheckPlugin::NO_TAINT ) {
-			return $ret;
+			return $ret->asShared();
 		}
 
 		$ownFlags = $ret->ownFlags;
@@ -99,7 +113,7 @@ class ParamLinksOffsets {
 			$ret->unknown = self::getInstance( $ownFlags );
 		}
 
-		return $ret;
+		return $ret->asShared();
 	}
 
 	public function asMovedToKeys(): self {
@@ -114,7 +128,7 @@ class ParamLinksOffsets {
 
 		$ret->keysFlags = $this->ownFlags;
 
-		return $ret;
+		return $ret->asShared();
 	}
 
 	public function appliedToTaintedness( Taintedness $taintedness ): Taintedness {
