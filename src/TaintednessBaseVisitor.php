@@ -3100,12 +3100,7 @@ trait TaintednessBaseVisitor {
 		// This could be remediated with another dynamic property (e.g. retObjsCollected), initialized
 		// inside visitMethod in preorder, and set to true inside visitMethod in postorder.
 		// It would be pointless, though, as returning a partial list is better than returning no list.
-		return array_filter(
-			$retObjs,
-			static function ( TypedElementInterface $el ): bool {
-				return !( $el instanceof Variable );
-			}
-		);
+		return $retObjs;
 	}
 
 	/**

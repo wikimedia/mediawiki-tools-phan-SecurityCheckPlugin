@@ -7,6 +7,7 @@ namespace SecurityCheckPlugin;
 use Phan\Language\Element\FunctionInterface;
 use Phan\Language\Element\PassByReferenceVariable;
 use Phan\Language\Element\TypedElementInterface;
+use Phan\Language\Element\Variable;
 
 /**
  * Accessors to read and write taintedness props stored inside phan objects. This trait exists to avoid duplicating
@@ -114,15 +115,23 @@ trait TaintednessAccessorsTrait {
 
 	/**
 	 * @note These are saved in the function node so that they can be shared by all implementations, without
-	 * having to check the defining FQSEN of a method and canonicalize $func for lookup.
+	 * having to check the defining FQSEN of a method and canonicalize $func for lookup. Also, local variables
+	 * are discarded because they aren't currently used anywhere.
 	 * @param FunctionInterface $func
 	 * @param TypedElementInterface[] $retObjs
 	 * @suppress PhanUnreferencedProtectedMethod Used in TaintednessVisitor
 	 */
 	protected static function addRetObjs( FunctionInterface $func, array $retObjs ): void {
 		$funcNode = $func->getNode();
-		if ( $funcNode ) {
-			$funcNode->retObjs = array_merge( $funcNode->retObjs ?? [], $retObjs );
+		if ( !$funcNode ) {
+			return;
+		}
+		$funcNode->retObjs ??= [];
+		foreach ( $retObjs as $obj ) {
+			if ( !$obj instanceof Variable ) {
+				// Use the object ID as key, so that the same object is kept only one time.
+				$funcNode->retObjs[spl_object_id( $obj )] = $obj;
+			}
 		}
 	}
 
