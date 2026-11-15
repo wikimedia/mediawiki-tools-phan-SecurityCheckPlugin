@@ -46,4 +46,4 @@ function differentTaintsForDifferentParams( $x, $y ) {
 	return $x . $y;
 }
 $a1 = getHTML();
-echo differentTaintsForDifferentParams( $a1, 's' ); // XSS caused by 46, 45, 6, 48, 6, 46
+echo differentTaintsForDifferentParams( $a1, 's' ); // XSS caused by 48, 6, 46, 45, 6

@@ -9,5 +9,5 @@ function appendUnsafe( &$x ) {
 function test1() {
 	$v = $_GET['b'];
 	appendUnsafe( $v );
-	echo $v; // TODO: Caused by 10, 11, 4, 7
+	echo $v; // Caused by 10, 11, 7, 4
 }

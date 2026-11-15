@@ -101,8 +101,10 @@ trait TaintednessBaseVisitor {
 	 * @param int|null $roleArgIndex Index of the argument that the role refers to, if any
 	 * @param FunctionCausedByLines|null $inputs If given, the lines that give their value to the new lines of each
 	 * part, see {@see CausedByLines::withAddedLinesFrom}. If a part has inputs and no new taint, merge only the inputs.
-	 * @param FunctionCausedByLines|null $precedingLines If given, the lines that lead to the new sink lines of each
-	 * parameter, for example the lines of the argument. These lines are shown before the new sink lines. They do not
+	 * For the sink lines of a parameter, these are the sink lines of the parameter $roleArgIndex of $roleFunc, see
+	 * {@see CausedByLines::withAddedSinkLines}.
+	 * @param FunctionCausedByLines|null $precedingLines If given, the lines that the new sink lines of each parameter
+	 * lead to, for example the lines of the argument. These lines are shown before the new sink lines. They do not
 	 * give taintedness to the new sink lines. Only these lines are preceding lines of the new sink lines.
 	 */
 	private function maybeAddFuncError(
@@ -117,6 +119,8 @@ trait TaintednessBaseVisitor {
 		?FunctionCausedByLines $inputs = null,
 		?FunctionCausedByLines $precedingLines = null
 	): void {
+		// For a sink line that is an argument, the called function, whose sink lines are in $inputs.
+		$sinkCallee = $role === CausedByStep::ROLE_SINK && $roleArgIndex !== null ? $roleFunc : null;
 		$roleFunc ??= $func;
 		if ( $reason instanceof CausedByStep ) {
 			$newErrors = [ $reason ];
@@ -150,7 +154,9 @@ trait TaintednessBaseVisitor {
 					$newErrors,
 					$curTaint->has( SecurityCheckPlugin::ALL_EXEC_TAINT ) ? $curTaint->asExecToYesTaint() : $safeTaint,
 					$inputs?->getParamSinkLines( $key ),
-					$precedingLines?->getParamSinkLines( $key )
+					$precedingLines?->getParamSinkLines( $key ),
+					$sinkCallee,
+					$roleArgIndex
 				);
 			}
 		}
@@ -183,7 +189,9 @@ trait TaintednessBaseVisitor {
 					? $sinkVariadic->asExecToYesTaint()
 					: $safeTaint,
 				$inputs?->getParamSinkLines( $variadicIndex ),
-				$precedingLines?->getParamSinkLines( $variadicIndex )
+				$precedingLines?->getParamSinkLines( $variadicIndex ),
+				$sinkCallee,
+				$roleArgIndex
 			);
 			$newErr = $newErr->withAddedVariadicParamPreservedLines(
 				$variadicIndex,
@@ -1377,8 +1385,8 @@ trait TaintednessBaseVisitor {
 			$newFuncTaint = self::getFuncTaint( $method );
 			assert( $newFuncTaint !== null );
 
-			// The lines of the argument lead to the new sink line. The lines of the sink give the EXEC taint to the
-			// new sink line.
+			// The new sink line leads to the lines of the argument. The lines of the sink, where the value enters the
+			// callee, lead to the new sink line.
 			$this->maybeAddFuncError(
 				$method,
 				null,

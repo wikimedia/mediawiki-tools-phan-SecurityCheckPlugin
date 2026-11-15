@@ -1,0 +1,1 @@
+numkey/causedby-sink-step-two-lines/test.php:16 SecurityCheck-SQLInjection Calling method \unsafeJoinConds() in [no method] that outputs using tainted argument #1 (`$_GET['x']`). (Caused by: numkey/causedby-sink-step-two-lines/test.php +10; numkey/causedby-sink-step-two-lines/test.php +12; numkey/causedby-sink-step-two-lines/test.php +13)

@@ -211,6 +211,13 @@ class CausedByStep {
 	}
 
 	/**
+	 * Get the ID of this step. This is also used as the ID of the node of this step in a graph of caused-by lines.
+	 */
+	public function getID(): int {
+		return spl_object_id( $this );
+	}
+
+	/**
 	 * Get a key that identifies the line of this step, or null if this step is not a location.
 	 */
 	public function getLocationKey(): ?string {

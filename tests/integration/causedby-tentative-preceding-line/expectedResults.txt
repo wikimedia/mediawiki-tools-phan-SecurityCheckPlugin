@@ -1,0 +1,1 @@
+integration/causedby-tentative-preceding-line/test.php:22 SecurityCheck-XSS Echoing expression that was not html escaped (Caused by: integration/causedby-tentative-preceding-line/test.php +21; integration/causedby-tentative-preceding-line/test.php +20; integration/causedby-tentative-preceding-line/test.php +16; integration/causedby-tentative-preceding-line/test.php +17)

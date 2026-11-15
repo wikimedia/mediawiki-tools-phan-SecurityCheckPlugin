@@ -1,0 +1,1 @@
+integration/causedby-call-cycle/test.php:16 SecurityCheck-XSS Echoing expression that was not html escaped (Caused by: integration/causedby-call-cycle/test.php +15; integration/causedby-call-cycle/test.php +14; integration/causedby-call-cycle/test.php +13; integration/causedby-call-cycle/test.php +8; integration/causedby-call-cycle/test.php +9)
