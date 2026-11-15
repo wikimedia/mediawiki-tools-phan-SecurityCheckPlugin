@@ -66,7 +66,7 @@ foreach ( array_chunk( $safeKeysSafeVals, 2, false ) as $outerKey => $arr ) {
 	echo array_values( $arr ); // Safe
 }
 echo array_chunk( $safeKeysSafeVals, 2, true ); // Safe
-foreach ( array_chunk( $safeKeysSafeVals, 2 ) as $outerKey => $arr ) {
+foreach ( array_chunk( $safeKeysSafeVals, 2, true ) as $outerKey => $arr ) {
 	echo $outerKey; // Safe
 	echo array_keys( $arr ); // Safe
 	echo array_values( $arr ); // Safe
@@ -85,26 +85,26 @@ foreach ( array_chunk( $safeKeysUnsafeVals, 2, false ) as $outerKey => $arr ) {
 	echo array_values( $arr ); // Unsafe
 }
 echo array_chunk( $safeKeysUnsafeVals, 2, true ); // Unsafe
-foreach ( array_chunk( $safeKeysUnsafeVals, 2 ) as $outerKey => $arr ) {
+foreach ( array_chunk( $safeKeysUnsafeVals, 2, true ) as $outerKey => $arr ) {
 	echo $outerKey; // Safe
 	echo array_keys( $arr ); // Safe
 	echo array_values( $arr ); // Unsafe
 }
 
-echo array_chunk( $unsafeKeysSafeVals, 2 ); // TODO Safe
+echo array_chunk( $unsafeKeysSafeVals, 2 ); // Safe
 foreach ( array_chunk( $unsafeKeysSafeVals, 2 ) as $outerKey => $arr ) {
 	echo $outerKey; // Safe
-	echo array_keys( $arr ); // TODO Safe
+	echo array_keys( $arr ); // Safe
 	echo array_values( $arr ); // Safe
 }
-echo array_chunk( $unsafeKeysSafeVals, 2, false ); // TODO Safe
+echo array_chunk( $unsafeKeysSafeVals, 2, false ); // Safe
 foreach ( array_chunk( $unsafeKeysSafeVals, 2, false ) as $outerKey => $arr ) {
 	echo $outerKey; // Safe
-	echo array_keys( $arr ); // TODO Safe
+	echo array_keys( $arr ); // Safe
 	echo array_values( $arr ); // Safe
 }
 echo array_chunk( $unsafeKeysSafeVals, 2, true ); // Unsafe
-foreach ( array_chunk( $unsafeKeysSafeVals, 2 ) as $outerKey => $arr ) {
+foreach ( array_chunk( $unsafeKeysSafeVals, 2, true ) as $outerKey => $arr ) {
 	echo $outerKey; // Safe
 	echo array_keys( $arr ); // Unsafe
 	echo array_values( $arr ); // Safe
@@ -113,17 +113,17 @@ foreach ( array_chunk( $unsafeKeysSafeVals, 2 ) as $outerKey => $arr ) {
 echo array_chunk( $unsafeKeysUnsafeVals, 2 ); // Unsafe
 foreach ( array_chunk( $unsafeKeysUnsafeVals, 2 ) as $outerKey => $arr ) {
 	echo $outerKey; // Safe
-	echo array_keys( $arr ); // TODO Safe
+	echo array_keys( $arr ); // Safe
 	echo array_values( $arr ); // Unsafe
 }
 echo array_chunk( $unsafeKeysUnsafeVals, 2, false ); // Unsafe
 foreach ( array_chunk( $unsafeKeysUnsafeVals, 2, false ) as $outerKey => $arr ) {
 	echo $outerKey; // Safe
-	echo array_keys( $arr ); // TODO Safe
+	echo array_keys( $arr ); // Safe
 	echo array_values( $arr ); // Unsafe
 }
 echo array_chunk( $unsafeKeysUnsafeVals, 2, true ); // Unsafe
-foreach ( array_chunk( $unsafeKeysUnsafeVals, 2 ) as $outerKey => $arr ) {
+foreach ( array_chunk( $unsafeKeysUnsafeVals, 2, true ) as $outerKey => $arr ) {
 	echo $outerKey; // Safe
 	echo array_keys( $arr ); // Unsafe
 	echo array_values( $arr ); // Unsafe

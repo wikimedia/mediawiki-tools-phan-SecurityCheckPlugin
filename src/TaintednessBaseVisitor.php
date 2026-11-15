@@ -1821,8 +1821,7 @@ trait TaintednessBaseVisitor {
 	 *
 	 * @param FunctionInterface $func
 	 * @param FullyQualifiedFunctionLikeName $funcName
-	 * @param array $args Arguments to function/method
-	 * @phan-param array<Node|mixed> $args
+	 * @param array<Node|mixed> $args Arguments to function/method
 	 * @param bool $computePreserve Whether the caller wants to know which taintedness is preserved by this call
 	 * @param bool $isHookHandler Whether we're analyzing a hook handler for a hook handler call.
 	 *   FIXME This is MW-specific
@@ -1963,7 +1962,7 @@ trait TaintednessBaseVisitor {
 			return null;
 		}
 
-		$hardcodedPreservedTaint = $this->getHardcodedPreservedTaintForFunc( $func, $preserveArgumentsData );
+		$hardcodedPreservedTaint = $this->getHardcodedPreservedTaintForFunc( $func, $preserveArgumentsData, $args );
 		if ( $hardcodedPreservedTaint ) {
 			$callLinks = $hardcodedPreservedTaint->getMethodLinks();
 			$callLineCausedBy = $this->getCausedByLinesToAdd(
@@ -2419,11 +2418,13 @@ trait TaintednessBaseVisitor {
 	 * @param array<array<Taintedness|MethodLinks|CausedByLines>> $preserveArgumentsData Actual taintedness, links and
 	 * caused-by lines of each argument. Literal arguments aren't included here.
 	 * @phan-param array<int,array{0:Taintedness,1:MethodLinks,2:CausedByLines}> $preserveArgumentsData
+	 * @param array<Node|mixed> $args
 	 * @suppress PhanUnusedVariable
 	 */
 	private function getHardcodedPreservedTaintForFunc(
 		FunctionInterface $func,
-		array $preserveArgumentsData
+		array $preserveArgumentsData,
+		array $args
 	): ?TaintednessWithError {
 		switch ( ltrim( $func->getName(), '\\' ) ) {
 			// Functions that return one element of the array (first and only parameter)
@@ -2755,13 +2756,24 @@ trait TaintednessBaseVisitor {
 			case 'array_reverse':
 				// array_reverse( $arr, $preserveKeys ) reverses the order of an array. String keys are always
 				// preserved, the second param controls whether int keys are also preserved.
-				// TODO: By knowing the value of the second arg, we could improve this by:
-				// - Removing only int keys if false
-				// - Preserving the whole shape if true
 				if ( !isset( $preserveArgumentsData[0] ) ) {
 					return TaintednessWithError::emptySingleton();
 				}
-				$preservedArgTaint = $preserveArgumentsData[0][0]->asKnownKeysMadeUnknown();
+
+				if ( ( $args[1] ?? null ) === null ) {
+					// Default is false
+					$preserveKeys = false;
+				} else {
+					$resolvedPreserveKeys = $this->resolveValue( $args[1] );
+					// If we can't figure this out, assume keys are preserved.
+					$preserveKeys = is_bool( $resolvedPreserveKeys ) ? $resolvedPreserveKeys : true;
+				}
+
+				if ( $preserveKeys ) {
+					$preservedArgTaint = $preserveArgumentsData[0][0];
+				} else {
+					$preservedArgTaint = $preserveArgumentsData[0][0]->asKnownIntKeysMadeUnknown();
+				}
 				$preservedArgLinks = MethodLinks::emptySingleton();
 				$preservedArgError = $preserveArgumentsData[0][2]->asAllCollapsed();
 				return new TaintednessWithError(
@@ -2867,9 +2879,26 @@ trait TaintednessBaseVisitor {
 				if ( !isset( $preserveArgumentsData[0] ) ) {
 					return TaintednessWithError::emptySingleton();
 				}
-				// TODO: Check value of $preserve_keys to determine the key taintedness more accurately.
-				// For now, we just assume that keys are preserved.
-				$taint = Taintedness::newFromShape( [], $preserveArgumentsData[0][0]->asKnownKeysMadeUnknown() );
+
+				if ( ( $args[2] ?? null ) === null ) {
+					// Default is false
+					$preserveKeys = false;
+				} else {
+					$resolvedPreserveKeys = $this->resolveValue( $args[2] );
+					// If we can't figure this out, assume keys are preserved.
+					$preserveKeys = is_bool( $resolvedPreserveKeys ) ? $resolvedPreserveKeys : true;
+				}
+
+				if ( $preserveKeys ) {
+					$taint = Taintedness::newFromShape(
+						[],
+						$preserveArgumentsData[0][0],
+						$preserveArgumentsData[0][0]->getKeysTaintedness()
+					);
+				} else {
+					$taint = Taintedness::newFromShape( [], $preserveArgumentsData[0][0]->withoutKeys() );
+				}
+
 				$links = MethodLinks::emptySingleton();
 				$error = $preserveArgumentsData[0][2]->asAllCollapsed()->asIntersectedWithTaintedness( $taint );
 				return new TaintednessWithError( $taint, $error, $links );

@@ -132,6 +132,27 @@ class Taintedness {
 	}
 
 	/**
+	 * Returns a copy of this object where the taintedness of every known integer key has been reassigned
+	 * to unknown keys.
+	 */
+	public function asKnownIntKeysMadeUnknown(): self {
+		$ret = new self( $this->flags );
+		$ret->keysTaint = $this->keysTaint;
+		$ret->unknownDimsTaint = $this->unknownDimsTaint;
+		if ( $this->dimTaint ) {
+			$ret->unknownDimsTaint ??= self::safeSingleton();
+			foreach ( $this->dimTaint as $key => $dimTaint ) {
+				if ( is_int( $key ) ) {
+					$ret->unknownDimsTaint = $ret->unknownDimsTaint->asMergedWith( $dimTaint );
+				} else {
+					$ret->dimTaint[$key] = $dimTaint;
+				}
+			}
+		}
+		return $ret->asShared();
+	}
+
+	/**
 	 * Recursively extract the taintedness from each key.
 	 */
 	private function getAllKeysTaint(): int {
@@ -388,6 +409,10 @@ class Taintedness {
 		}
 		$ret->flags |= $this->flags;
 		return $ret->asShared();
+	}
+
+	public function getKeysTaintedness(): int {
+		return $this->keysTaint;
 	}
 
 	/**
