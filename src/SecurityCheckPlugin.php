@@ -573,6 +573,7 @@ abstract class SecurityCheckPlugin extends PluginV3 implements
 	 *  * escapes_{type} - self::YES_TAINT & ~self::{type}_TAINT.
 	 *     Note: escapes_html adds the exec_escaped flag, use
 	 *     escapes_htmlnoent if the value is safe to double encode.
+	 *     When multiple escapes_/onlysafefor_ terms are given, each one clears its taint category.
 	 *  * onlysafefor_{type}
 	 *     Same as above, intended for return type declarations.
 	 *     Only difference is that onlysafefor_html sets ESCAPED_TAINT instead
@@ -604,6 +605,8 @@ abstract class SecurityCheckPlugin extends PluginV3 implements
 		$overallTaint = Taintedness::safeSingleton();
 		$overallFlags = self::NO_OVERRIDE;
 		$numberOfTaintsProcessed = 0;
+		// Cleared bits must be handled separately, otherwise adding back YES_TAINT would wipe them
+		$clearedTaintBits = 0;
 		foreach ( $taints as $taint ) {
 			$taintParts = [];
 			if ( !preg_match( "/^$taintExpr$/", trim( $taint ), $taintParts ) ) {
@@ -628,7 +631,10 @@ abstract class SecurityCheckPlugin extends PluginV3 implements
 					break;
 				case 'escapes':
 				case 'onlysafefor':
-					$overallTaint = $overallTaint->with( self::YES_TAINT & ~$taintAsInt );
+					$overallTaint = $overallTaint->with( self::YES_TAINT );
+					$clearedTaintBits |= $taintAsInt;
+					// 'escapes_html' implies 'exec_escaped' (error if called with escaped value)
+					// 'onlysafefor_html' implies 'escaped' (error if escaped again elsewhere)
 					if ( $taintParts['type'] === 'html' ) {
 						if ( $taintParts['prefix'] === 'escapes' ) {
 							$overallTaint = $overallTaint->with( self::ESCAPED_EXEC_TAINT );
@@ -639,6 +645,7 @@ abstract class SecurityCheckPlugin extends PluginV3 implements
 					break;
 			}
 		}
+		$overallTaint = $overallTaint->without( $clearedTaintBits );
 		if ( $numberOfTaintsProcessed === 0 ) {
 			return null;
 		}

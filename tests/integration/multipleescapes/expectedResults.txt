@@ -1,0 +1,2 @@
+integration/multipleescapes/test.php:27 SecurityCheck-ShellInjection Calling method \shellSink() in [no method] that outputs using tainted argument #1. (Caused by: annotations in \shellSink) (Caused by: annotations in \escapeHtmlAndSql)
+integration/multipleescapes/test.php:38 SecurityCheck-ShellInjection Calling method \shellSink() in [no method] that outputs using tainted argument #1. (Caused by: annotations in \shellSink) (Caused by: annotations in \returnsSafeForHtmlAndSql)
