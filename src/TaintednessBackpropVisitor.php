@@ -53,13 +53,24 @@ class TaintednessBackpropVisitor extends PluginAwareBaseAnalysisVisitor {
 	 */
 	public function visitProp( Node $node ): void {
 		$this->doBackpropElements( $this->getPropFromNode( $node ) );
+		$exprNode = $node->children['expr'];
+		if ( $exprNode instanceof Node && $this->nodeCanBeStdClass( $exprNode ) ) {
+			// The taint of stdClass props is stored in the object, at the offset with the name of the prop.
+			// Note that `getPropFromNode` does not return stdClass properties.
+			$propName = $this->resolveOffset( $node->children['prop'] );
+			$this->recurse(
+				$exprNode,
+				$this->taintedness->asMaybeMovedAtOffset( $propName ),
+				$this->additionalError?->asAllMaybeMovedAtOffset( $propName )
+			);
+		}
 	}
 
 	/**
 	 * @inheritDoc
 	 */
 	public function visitNullsafeProp( Node $node ): void {
-		$this->doBackpropElements( $this->getPropFromNode( $node ) );
+		$this->visitProp( $node );
 	}
 
 	/**

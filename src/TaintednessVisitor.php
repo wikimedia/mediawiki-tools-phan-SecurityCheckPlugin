@@ -20,11 +20,8 @@ use Phan\Exception\IssueException;
 use Phan\Exception\NodeException;
 use Phan\Language\Element\FunctionInterface;
 use Phan\Language\Element\GlobalVariable;
-use Phan\Language\FQSEN\FullyQualifiedClassName;
 use Phan\Language\FQSEN\FullyQualifiedFunctionName;
-use Phan\Language\Type;
 use Phan\Language\Type\FunctionLikeDeclarationType;
-use Phan\Language\Type\StdClassShapeType;
 use Phan\PluginV3\PluginAwarePostAnalysisVisitor;
 use WeakMap;
 
@@ -261,17 +258,28 @@ class TaintednessVisitor extends PluginAwarePostAnalysisVisitor {
 
 	public function visitUnset( Node $node ): void {
 		$varNode = $node->children['var'];
-		if ( $varNode instanceof Node && $varNode->kind === \ast\AST_DIM ) {
-			$this->handleUnsetDim( $varNode );
+		if ( $varNode instanceof Node ) {
+			if ( $varNode->kind === \ast\AST_DIM ) {
+				$this->handleUnsetDim( $varNode->children['expr'], $varNode->children['dim'] );
+			} elseif (
+				$varNode->kind === \ast\AST_PROP &&
+				$varNode->children['expr'] instanceof Node &&
+				$this->nodeCanBeStdClass( $varNode->children['expr'] )
+			) {
+				// The taint of stdClass props is stored in the object, at the offset with the name of the prop.
+				$this->handleUnsetDim( $varNode->children['expr'], $varNode->children['prop'] );
+			}
 		}
 		$this->setCurTaintSafe();
 	}
 
 	/**
 	 * Analyzes expressions like unset( $arr['foo'] ) to infer shape mutations.
+	 *
+	 * @param Node|mixed $expr The expression with the offset
+	 * @param Node|mixed $keyNode The offset
 	 */
-	private function handleUnsetDim( Node $node ): void {
-		$expr = $node->children['expr'];
+	private function handleUnsetDim( mixed $expr, mixed $keyNode ): void {
 		if ( !$expr instanceof Node ) {
 			// Syntax error.
 			return;
@@ -282,7 +290,6 @@ class TaintednessVisitor extends PluginAwarePostAnalysisVisitor {
 			return;
 		}
 
-		$keyNode = $node->children['dim'];
 		$key = $keyNode !== null ? $this->resolveOffset( $keyNode ) : null;
 		if ( $key instanceof Node ) {
 			// We can't tell what gets removed.
@@ -1138,25 +1145,16 @@ class TaintednessVisitor extends PluginAwarePostAnalysisVisitor {
 			return;
 		}
 
-		// If the LHS expr can potentially be a stdClass, merge in its taintedness as well.
-		// TODO Improve this (see upstream StdClassShapeType)
+		// If the LHS expr can potentially be a stdClass, merge in the taintedness of the offset with the name of the
+		// prop. If the name can't be determined, this uses the taintedness of all offsets.
 		$foundStdClass = false;
-		$exprType = $this->getNodeType( $nodeExpr );
-		$hasStdClassCallback = static function ( Type $t ): bool {
-			static $stdClassType;
-			if ( $t instanceof StdClassShapeType ) {
-				return true;
-			}
-			$stdClassType ??= FullyQualifiedClassName::getStdClassFQSEN()->asType();
-			return $t === $stdClassType;
-		};
-		if ( $exprType && $exprType->hasTypeMatchingCallback( $hasStdClassCallback ) ) {
-			$exprTaint = $this->getTaintedness( $nodeExpr );
+		if ( $this->nodeCanBeStdClass( $nodeExpr ) ) {
+			$exprTaint = $this->getTaintednessNode( $nodeExpr );
+			$propName = $this->resolveOffset( $node->children['prop'] );
 			$this->curTaintWithError = new TaintednessWithError(
-				$exprTaint->getTaintedness(),
-				$exprTaint->getError(),
-				// TODO Links?
-				MethodLinks::emptySingleton()
+				$exprTaint->getTaintedness()->getTaintednessForOffsetOrWhole( $propName ),
+				$exprTaint->getError()->getForDim( $propName ),
+				$exprTaint->getMethodLinks()->getForDim( $propName )
 			);
 			$foundStdClass = true;
 		}
@@ -1273,12 +1271,18 @@ class TaintednessVisitor extends PluginAwarePostAnalysisVisitor {
 			$this->setCurTaintSafe();
 		} else {
 			$exprTaint = $this->getTaintedness( $node->children['expr'] );
-			// Note, casting deletes shapes.
-			$this->curTaintWithError = new TaintednessWithError(
-				$exprTaint->getTaintedness()->asCollapsed(),
-				$exprTaint->getError(),
-				$exprTaint->getMethodLinks()->asCollapsed()
-			);
+			if ( $node->flags === \ast\flags\TYPE_STRING ) {
+				// Casting to string deletes shapes.
+				$this->curTaintWithError = new TaintednessWithError(
+					$exprTaint->getTaintedness()->asCollapsed(),
+					$exprTaint->getError(),
+					$exprTaint->getMethodLinks()->asCollapsed()
+				);
+			} else {
+				// Casting between array and object keeps the shape: the keys of the array are the props of the
+				// stdClass object, and vice versa.
+				$this->curTaintWithError = $exprTaint;
+			}
 		}
 		$this->setCachedData( $node );
 	}

@@ -1,1 +1,2 @@
 integration/passbyrefcrash/test.php:5 SecurityCheck-LikelyFalsePositive Echoing expression that was not html escaped
+integration/passbyrefcrash/test.php:8 SecurityCheck-XSS Calling method \echoProp() in [no method] that outputs using tainted argument #1 (`$x`). (Caused by: integration/passbyrefcrash/test.php +4; integration/passbyrefcrash/test.php +5) (Caused by: integration/passbyrefcrash/test.php +7)

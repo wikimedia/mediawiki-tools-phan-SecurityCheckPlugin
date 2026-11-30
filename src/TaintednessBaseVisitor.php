@@ -34,9 +34,11 @@ use Phan\Language\Element\Variable;
 use Phan\Language\FQSEN\FullyQualifiedClassName;
 use Phan\Language\FQSEN\FullyQualifiedFunctionLikeName;
 use Phan\Language\FQSEN\FullyQualifiedMethodName;
+use Phan\Language\Type;
 use Phan\Language\Type\FunctionLikeDeclarationType;
 use Phan\Language\Type\GenericArrayType;
 use Phan\Language\Type\LiteralTypeInterface;
+use Phan\Language\Type\StdClassShapeType;
 use Phan\Language\UnionType;
 use RuntimeException;
 use SplObjectStorage;
@@ -289,15 +291,10 @@ trait TaintednessBaseVisitor {
 	): void {
 		assert( !$variableObj instanceof FunctionInterface, 'Must use setFuncTaint for functions' );
 
-		if (
-			$variableObj instanceof Property &&
-			$variableObj->getClassFQSEN() === FullyQualifiedClassName::getStdClassFQSEN()
-		) {
+		if ( $variableObj instanceof Property && self::isStdClassProp( $variableObj ) ) {
 			// Phan conflates all stdClass props, see https://github.com/phan/phan/issues/3869
 			// Avoid doing the same with taintedness, as that would cause weird issues (see
-			// 'stdclassconflation' test).
-			// TODO Is it possible to store prop taintedness in the Variable object?
-			// that would be similar to a fine-grained handling of arrays.
+			// 'stdclassconflation' test). The taint of the prop is stored on the object, in offsets.
 			return;
 		}
 
@@ -1152,7 +1149,10 @@ trait TaintednessBaseVisitor {
 
 	protected function getPropFromNode( Node $node ): ?Property {
 		try {
-			return $this->getCtxN( $node )->getProperty( $node->kind === \ast\AST_STATIC_PROP );
+			$prop = $this->getCtxN( $node )->getProperty( $node->kind === \ast\AST_STATIC_PROP );
+			// Phan uses one Property object for all the props of stdClass. Do not use it, so that we do not mix the
+			// data of different props. The data of a stdClass prop is in the object (see nodeCanBeStdClass).
+			return self::isStdClassProp( $prop ) ? null : $prop;
 		} catch ( NodeException | IssueException | UnanalyzableException $e ) {
 			$this->debug( __METHOD__, "Cannot determine " .
 				"property (Maybe don't know what class) - " .
@@ -3134,6 +3134,30 @@ trait TaintednessBaseVisitor {
 			return true;
 		}
 		return $type->hasIntType() || $type->hasMixedOrNonEmptyMixedType() || $type->isEmpty();
+	}
+
+	/**
+	 * Does the given property belong to stdClass (and is therefore shared by all stdClass objects)?
+	 */
+	protected static function isStdClassProp( Property $prop ): bool {
+		return $prop->getClassFQSEN() === FullyQualifiedClassName::getStdClassFQSEN();
+	}
+
+	/**
+	 * Can the given node be a stdClass object? For stdClass, we store the taint of each property as an offset in the
+	 * taintedness of the object (as if it were an array), because phan conflates all stdClass props (see
+	 * https://github.com/phan/phan/issues/3869).
+	 */
+	protected function nodeCanBeStdClass( Node $node ): bool {
+		$type = $this->getNodeType( $node );
+		if ( !$type ) {
+			return false;
+		}
+		static $stdClassType;
+		$stdClassType ??= FullyQualifiedClassName::getStdClassFQSEN()->asType();
+		return $type->hasTypeMatchingCallback(
+			static fn ( Type $t ): bool => $t instanceof StdClassShapeType || $t === $stdClassType
+		);
 	}
 
 	/**

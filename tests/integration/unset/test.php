@@ -68,7 +68,7 @@ function testWithFullElement() {
 
 	$stdObj = new stdClass();
 	$stdObj->someProp = $_GET['a'];
-	echo $stdObj->someProp; // Ideally XSS
+	echo $stdObj->someProp; // XSS
 	unset( $stdObj->someProp );
 	echo $stdObj->someProp; // Safe
 }

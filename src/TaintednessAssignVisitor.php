@@ -138,9 +138,24 @@ class TaintednessAssignVisitor extends PluginAwareBaseAnalysisVisitor {
 		try {
 			$prop = $this->getCtxN( $node )->getProperty( false );
 		} catch ( NodeException | IssueException | UnanalyzableException ) {
-			return;
+			$prop = null;
 		}
-		$this->doAssignmentSingleElement( $prop );
+		$exprNode = $node->children['expr'];
+		if ( $prop && self::isStdClassProp( $prop ) ) {
+			$isStdClass = true;
+		} else {
+			if ( $prop ) {
+				$this->doAssignmentSingleElement( $prop );
+			}
+			// The prop name may be unknown, or the object may be stdClass or another class.
+			$isStdClass = $exprNode instanceof Node && $this->nodeCanBeStdClass( $exprNode );
+		}
+
+		if ( $isStdClass && $exprNode instanceof Node ) {
+			// The taint of stdClass props is not stored in the Property object (see setTaintedness). Store it in the
+			// taint of the object, at the offset with the name of the prop, as for $obj['prop'] = ...
+			$this->assignAtOffset( $node->children['prop'], $exprNode );
+		}
 	}
 
 	public function visitStaticProp( Node $node ): void {
@@ -178,7 +193,17 @@ class TaintednessAssignVisitor extends PluginAwareBaseAnalysisVisitor {
 			// Invalid syntax.
 			return;
 		}
-		$dimNode = $node->children['dim'];
+		$this->assignAtOffset( $node->children['dim'], $node->children['expr'], $node );
+	}
+
+	/**
+	 * Assign the RHS at the given offset of the given expression.
+	 *
+	 * @param Node|mixed $dimNode The offset, or null for $x[] = ...
+	 * @param Node $exprNode
+	 * @param Node|null $dimLHS The AST_DIM node, if any. It is used for the NUMKEY taint.
+	 */
+	private function assignAtOffset( mixed $dimNode, Node $exprNode, ?Node $dimLHS = null ): void {
 		if ( $dimNode === null ) {
 			$curOff = null;
 		} else {
@@ -194,8 +219,10 @@ class TaintednessAssignVisitor extends PluginAwareBaseAnalysisVisitor {
 		$this->rightError = $this->rightError->asAllMaybeMovedAtOffset( $curOff )->asMergedWith( $dimError );
 		$this->errorTaint = $this->errorTaint->asMaybeMovedAtOffset( $curOff, $dimTaintInt );
 		$this->errorLinks = $this->errorLinks->asMaybeMovedAtOffset( $curOff, $dimLinks );
-		$this->maybeAddNumkeyOnAssignmentLHS( $node );
-		$this( $node->children['expr'] );
+		if ( $dimLHS ) {
+			$this->maybeAddNumkeyOnAssignmentLHS( $dimLHS );
+		}
+		$this( $exprNode );
 	}
 
 	private function doAssignmentSingleElement(

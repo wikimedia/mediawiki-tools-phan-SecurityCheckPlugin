@@ -27,7 +27,7 @@ function test3() {
 function test4() {
 	$obj = (object)[ 'a' => 'foo', 'b' => $_GET['unsafe'] ];
 	echo $obj; // Unsafe
-	echo $obj->a; // TODO Safe
+	echo $obj->a; // Safe
 	echo $obj->b; // Unsafe
 	$fieldName = getFieldName();
 	echo $obj->$fieldName; // Unsafe
@@ -63,7 +63,7 @@ class TestStdClass {
 	function test4() {
 		$this->prop4 = (object)[ 'a' => 'foo', 'b' => $_GET['unsafe'] ];
 		echo $this->prop4; // Unsafe
-		echo $this->prop4->a; // TODO Safe
+		echo $this->prop4->a; // Safe
 		echo $this->prop4->b; // Unsafe
 		$fieldName = getFieldName();
 		echo $this->prop4->$fieldName; // Unsafe
