@@ -1487,7 +1487,8 @@ trait TaintednessBaseVisitor {
 			);
 			$adjustedCausedBy = ( self::getCausedByRaw( $var ) ?? CausedByLines::emptySingleton() )
 				->withTaintAddedToMethodArgLinks( $taintToPropagate, $method, $i, false );
-			$newCausedBy = $error->withAddedLines( $newErrors, $taintToPropagate )->asMergedWith( $adjustedCausedBy );
+			$argCausedBy = $error->withAddedLines( $newErrors, $taintToPropagate );
+			$newCausedBy = $adjustedCausedBy->withArgLinesBeforeParamEntryLines( $argCausedBy, $method, $i );
 			self::setCausedByRaw( $var, $newCausedBy );
 
 			if ( $var instanceof GlobalVariable ) {
@@ -1496,8 +1497,8 @@ trait TaintednessBaseVisitor {
 
 				$adjustedGlobalCausedBy = ( self::getCausedByRaw( $globalVar ) ?? CausedByLines::emptySingleton() )
 					->withTaintAddedToMethodArgLinks( $taintToPropagate, $method, $i, false );
-				$newGlobalCausedBy = $error->withAddedLines( $newErrors, $taintToPropagate )
-					->asMergedWith( $adjustedGlobalCausedBy );
+				$newGlobalCausedBy = $adjustedGlobalCausedBy
+					->withArgLinesBeforeParamEntryLines( $argCausedBy, $method, $i );
 				self::setCausedByRaw( $globalVar, $newGlobalCausedBy );
 			}
 		}

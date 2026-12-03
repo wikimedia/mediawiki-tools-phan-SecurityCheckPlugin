@@ -10,7 +10,7 @@ class TestDuplicateIssues {
 
 	function firstSet() {
 		$this->val = getHTML();
-		echo $this->val; // Only one issue must be emitted for this line. TODO: with analyze-twice, line 17 should be immediately after 21.
+		echo $this->val; // Only one issue must be emitted for this line.
 	}
 
 	function setVal( $x ) {

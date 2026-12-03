@@ -459,6 +459,21 @@ class CausedByLines {
 	}
 
 	/**
+	 * Used at a function call, on the lines of a non-local variable that has links to a parameter of the function (for
+	 * example a property, if the function is a setter that sets it to the value of the parameter). $argLines are the
+	 * lines of the argument, and of the call. Their roots become preceding lines of the entry lines of the parameter
+	 * (see {@see self::asPreservedForParameter}), so that the lines of the argument and the lines in the function body
+	 * are one path. Unlike {@see self::asPreservedForParameter}, this does not change the entries of this object.
+	 *
+	 * @param self $argLines Lines of the argument, and of the call
+	 * @param FunctionInterface $func
+	 * @param int $param
+	 */
+	public function withArgLinesBeforeParamEntryLines( self $argLines, FunctionInterface $func, int $param ): self {
+		return $this->withArgLinesBeforeEntryLines( $argLines, $this->getParamEntryIDs( $func, $param ) );
+	}
+
+	/**
 	 * Returns the nodes of $this and of $argLines. The roots of $argLines become preceding lines of the given entry
 	 * lines, except for the roots that make a cycle. See {@see self::asPreservedForParameter} for the details.
 	 *
