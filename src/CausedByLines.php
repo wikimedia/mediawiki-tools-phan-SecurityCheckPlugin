@@ -762,6 +762,29 @@ class CausedByLines {
 	}
 
 	/**
+	 * Used for an assignment to an offset of a local variable, on the current lines of the variable. Returns a copy
+	 * of $this where each entry loses the known offsets that the assignment replaces (see
+	 * {@see Taintedness::withoutKeysReplacedBy} and {@see MethodLinks::withoutKeysReplacedBy}).
+	 *
+	 * @param Taintedness $rightTaint Taintedness of the RHS, moved at the offsets of the LHS
+	 * @param MethodLinks $rightLinks Links of the RHS, moved at the offsets of the LHS
+	 * @param int $dimDepth Depth of the array index access on the LHS
+	 */
+	public function withoutKeysReplacedBy( Taintedness $rightTaint, MethodLinks $rightLinks, int $dimDepth ): self {
+		return $this->withMappedEntries(
+			static function ( Taintedness $eTaint, ?MethodLinks $eLinks ) use (
+				$rightTaint, $rightLinks, $dimDepth
+			): CausedByEntry {
+				$newLinks = $eLinks?->withoutKeysReplacedBy( $rightLinks, $dimDepth );
+				if ( $newLinks && $newLinks->isEmpty() ) {
+					$newLinks = null;
+				}
+				return new CausedByEntry( $eTaint->withoutKeysReplacedBy( $rightTaint, $dimDepth ), $newLinks );
+			}
+		);
+	}
+
+	/**
 	 * Returns the union of $this and $other. A step that is in both objects has one node, with the data and the
 	 * inputs of both. The roots of $other come after the roots of $this.
 	 *

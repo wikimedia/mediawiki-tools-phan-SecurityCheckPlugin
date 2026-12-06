@@ -295,6 +295,34 @@ class MethodLinks {
 	}
 
 	/**
+	 * Returns a copy of $this without the known offsets that {@see self::asMergedForAssignment} replaces when it
+	 * merges $other at the same $depth. Other links do not change, because asMergedForAssignment does not replace
+	 * them.
+	 */
+	public function withoutKeysReplacedBy( self $other, int $depth ): self {
+		if ( $depth === 0 ) {
+			// Assignments at depth 0 replace everything.
+			return self::emptySingleton();
+		}
+		if ( !$this->dimLinks || !$other->dimLinks ) {
+			return $this;
+		}
+		$ret = null;
+		foreach ( $other->dimLinks as $k => $v ) {
+			if ( !isset( $this->dimLinks[$k] ) ) {
+				continue;
+			}
+			$ret ??= clone $this;
+			if ( $depth === 1 ) {
+				unset( $ret->dimLinks[$k] );
+			} else {
+				$ret->dimLinks[$k] = $this->dimLinks[$k]->withoutKeysReplacedBy( $v, $depth - 1 );
+			}
+		}
+		return $ret ?? $this;
+	}
+
+	/**
 	 * Remove offset links which are already present in the "main" links. This is done for performance
 	 * (see test backpropoffsets-blowup).
 	 *

@@ -364,6 +364,35 @@ class Taintedness {
 	}
 
 	/**
+	 * Returns a copy of $this without the known offsets that {@see self::asMergedForAssignment} replaces when it
+	 * merges $other at the same $depth. Use it on taintedness that comes before the assignment in the flow (for
+	 * example, the taintedness of an earlier caused-by line). Other data (flags, keys, unknown offsets) does not
+	 * change, because asMergedForAssignment does not replace it.
+	 */
+	public function withoutKeysReplacedBy( self $other, int $depth ): self {
+		if ( $depth === 0 ) {
+			// Assignments at depth 0 replace everything.
+			return self::safeSingleton();
+		}
+		if ( !$this->dimTaint || !$other->dimTaint ) {
+			return $this;
+		}
+		$ret = null;
+		foreach ( $other->dimTaint as $k => $v ) {
+			if ( !isset( $this->dimTaint[$k] ) ) {
+				continue;
+			}
+			$ret ??= clone $this;
+			if ( $depth === 1 ) {
+				unset( $ret->dimTaint[$k] );
+			} else {
+				$ret->dimTaint[$k] = $this->dimTaint[$k]->withoutKeysReplacedBy( $v, $depth - 1 );
+			}
+		}
+		return $ret ? $ret->asShared() : $this;
+	}
+
+	/**
 	 * Apply the effect of array addition and return a clone of $this
 	 */
 	public function asArrayPlusWith( self $other ): self {

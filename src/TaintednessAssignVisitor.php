@@ -271,9 +271,16 @@ class TaintednessAssignVisitor extends PluginAwareBaseAnalysisVisitor {
 		);
 		if ( $this->dimDepth > 0 ) {
 			$curError = self::getCausedByRaw( $variableObj ) ?? CausedByLines::emptySingleton();
-			$newError = $override
-				? $curError->asMergedWith( $this->rightError, $this->dimDepth )
-				: $curError->asMergedWith( $this->rightError );
+			if ( $override ) {
+				// Remove the replaced offsets from the current lines before the merge, as they are now irrelevant. A
+				// line that is also in the RHS (e.g. in `$a['u'] = $a['u'] . $x;`) gets its data for the offset back
+				// from the RHS.
+				$newError = $curError
+					->withoutKeysReplacedBy( $this->rightTaint, $this->rightLinks, $this->dimDepth )
+					->asMergedWith( $this->rightError, $this->dimDepth );
+			} else {
+				$newError = $curError->asMergedWith( $this->rightError );
+			}
 			$overrideError = true;
 		} else {
 			$newError = $this->rightError;
