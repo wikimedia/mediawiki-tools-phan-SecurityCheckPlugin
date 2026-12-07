@@ -269,46 +269,32 @@ class TaintednessAssignVisitor extends PluginAwareBaseAnalysisVisitor {
 			$this->errorLinks,
 			CausedByStep::ROLE_ASSIGNMENT,
 		);
+		// The current lines that stay are not inputs of the new step, because the new step gets its value only from
+		// the RHS. In an assignment to an offset, all current lines stay, without the replaced offsets if overriding.
+		// In other assignments, no current line stays if overriding. For example, after `$a['x'] = $b; $a['y'] = $c;`,
+		// the step of the second assignment does not lead to the step of the first.
 		if ( $this->dimDepth > 0 ) {
 			$curError = self::getCausedByRaw( $variableObj ) ?? CausedByLines::emptySingleton();
 			if ( $override ) {
-				// Remove the replaced offsets from the current lines before the merge, as they are now irrelevant. A
-				// line that is also in the RHS (e.g. in `$a['u'] = $a['u'] . $x;`) gets its data for the offset back
-				// from the RHS.
-				$newError = $curError
-					->withoutKeysReplacedBy( $this->rightTaint, $this->rightLinks, $this->dimDepth )
-					->asMergedWith( $this->rightError, $this->dimDepth );
-			} else {
-				$newError = $curError->asMergedWith( $this->rightError );
+				// Remove the replaced offsets from the current lines, because they are now irrelevant. A line that is
+				// also in the RHS (e.g. in `$a['u'] = $a['u'] . $x;`) gets its data for the offset back from the RHS.
+				$curError = $curError->withoutKeysReplacedBy( $this->rightTaint, $this->rightLinks, $this->dimDepth );
 			}
-			$overrideError = true;
 		} else {
-			$newError = $this->rightError;
-			$overrideError = $override;
+			$curError = $override
+				? CausedByLines::emptySingleton()
+				: self::getCausedByRaw( $variableObj ) ?? CausedByLines::emptySingleton();
 		}
-		$curError = $overrideError
-			? CausedByLines::emptySingleton()
-			: self::getCausedByRaw( $variableObj ) ?? CausedByLines::emptySingleton();
 		$newOverallError = $curError
-			->withAddedLinesFrom( $newError, $curLineCausedBy, $this->errorTaint, $this->errorLinks );
+			->withAddedLinesFrom( $this->rightError, $curLineCausedBy, $this->errorTaint, $this->errorLinks );
 		self::setCausedByRaw( $variableObj, $newOverallError );
 
 		if ( $globalVarObj ) {
-			if ( $this->dimDepth > 0 ) {
-				$curGlobalError = self::getCausedByRaw( $globalVarObj );
-				$newGlobalError = $curGlobalError
-					? $curGlobalError->asMergedWith( $this->rightError )
-					: $this->rightError;
-				$overrideGlobalError = true;
-			} else {
-				$newGlobalError = $this->rightError;
-				$overrideGlobalError = false;
-			}
-			$curGlobalError = $overrideGlobalError
-				? CausedByLines::emptySingleton()
-				: self::getCausedByRaw( $globalVarObj ) ?? CausedByLines::emptySingleton();
+			// We never override on global variables. The global variable can get other
+			// values in other functions, and the analysis does not know the order of the functions.
+			$curGlobalError = self::getCausedByRaw( $globalVarObj ) ?? CausedByLines::emptySingleton();
 			$newOverallGlobalError = $curGlobalError
-				->withAddedLinesFrom( $newGlobalError, $curLineCausedBy, $this->errorTaint, $this->errorLinks );
+				->withAddedLinesFrom( $this->rightError, $curLineCausedBy, $this->errorTaint, $this->errorLinks );
 			self::setCausedByRaw( $globalVarObj, $newOverallGlobalError );
 		}
 	}

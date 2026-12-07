@@ -1,0 +1,2 @@
+integration/causedby-global-dim/test.php:14 SecurityCheck-XSS Echoing expression that was not html escaped (Caused by: integration/causedby-global-dim/test.php +9)
+integration/causedby-global-dim/test.php:15 SecurityCheck-XSS Echoing expression that was not html escaped (Caused by: integration/causedby-global-dim/test.php +8; integration/causedby-global-dim/test.php +9)

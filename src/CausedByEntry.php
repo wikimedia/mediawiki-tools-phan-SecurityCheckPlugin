@@ -17,26 +17,18 @@ readonly class CausedByEntry {
 	) {
 	}
 
-	/**
-	 * @param self $other
-	 * @param int $dimDepth Only used for assignments; depth of the array index access on the LHS.
-	 */
-	public function asMergedWith( self $other, int $dimDepth = 0 ): self {
+	public function asMergedWith( self $other ): self {
 		if ( $other === $this ) {
 			return $this;
 		}
 
-		$newTaint = $dimDepth
-			? $this->taintedness->asMergedForAssignment( $other->taintedness, $dimDepth )
-			: $this->taintedness->asMergedWith( $other->taintedness );
+		$newTaint = $this->taintedness->asMergedWith( $other->taintedness );
 		$curLinks = $this->links;
 		$otherLinks = $other->links;
 		if ( $otherLinks && !$curLinks ) {
 			$newLinks = $otherLinks;
 		} elseif ( $otherLinks && $otherLinks !== $curLinks ) {
-			$newLinks = $dimDepth
-				? $curLinks->asMergedForAssignment( $otherLinks, $dimDepth )
-				: $curLinks->asMergedWith( $otherLinks );
+			$newLinks = $curLinks->asMergedWith( $otherLinks );
 		} else {
 			$newLinks = $curLinks;
 		}

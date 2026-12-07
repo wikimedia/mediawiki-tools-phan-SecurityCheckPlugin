@@ -130,23 +130,20 @@ class CausedByNode {
 
 	/**
 	 * Merge the entries, the inputs and the preceding lines of a node for the same step.
-	 *
-	 * @param self $other
-	 * @param int $dimDepth Only used for assignments; depth of the array index access on the LHS.
 	 */
-	public function asMergedWith( self $other, int $dimDepth = 0 ): self {
+	public function asMergedWith( self $other ): self {
 		if ( $other === $this ) {
 			return $this;
 		}
 		$ret = clone $this;
 		if ( $other->reverseEntry ) {
 			$ret->reverseEntry = $this->reverseEntry
-				? $this->reverseEntry->asMergedWith( $other->reverseEntry, $dimDepth )
+				? $this->reverseEntry->asMergedWith( $other->reverseEntry )
 				: $other->reverseEntry;
 		}
 		if ( $other->forwardEntry ) {
 			$ret->forwardEntry = $this->forwardEntry
-				? $this->forwardEntry->asMergedWith( $other->forwardEntry, $dimDepth )
+				? $this->forwardEntry->asMergedWith( $other->forwardEntry )
 				: $other->forwardEntry;
 		}
 		// An ID that $this already has keeps its list and its position.

@@ -259,9 +259,10 @@ class CausedByLines {
 	 *   A ──> R
 	 * ```
 	 * Where R and L1 are the roots, in this order. The new lines do not lead to the current lines (A), because the
-	 * value of the new lines comes only from $inputs. The "reverse" entries of L1 and L2 are shown in the order of
-	 * $lines (L1, L2, then the lines of $inputs), and their "forward" entries in the order of the flow (the lines of
-	 * $inputs, then L2, L1).
+	 * value of the new lines comes only from $inputs. For example, in `$a['y'] = $b;`, the current lines are the lines
+	 * of the other offsets of $a, and $inputs are the lines of $b. The "reverse" entries of L1 and L2 are shown in the
+	 * order of $lines (L1, L2, then the lines of $inputs), and their "forward" entries in the order of the flow (the
+	 * lines of $inputs, then L2, L1).
 	 *
 	 * For lines that are added after the current lines, use {@see self::withAddedLines}.
 	 *
@@ -846,11 +847,8 @@ class CausedByLines {
 	/**
 	 * Returns the union of $this and $other. A step that is in both objects has one node, with the data and the
 	 * inputs of both. The roots of $other come after the roots of $this.
-	 *
-	 * @param self $other
-	 * @param int $dimDepth Only used for assignments; depth of the array index access on the LHS.
 	 */
-	public function asMergedWith( self $other, int $dimDepth = 0 ): self {
+	public function asMergedWith( self $other ): self {
 		if ( !$this->nodes ) {
 			return $other;
 		}
@@ -862,7 +860,7 @@ class CausedByLines {
 		$hasDroppedNodes = false;
 		foreach ( $other->nodes as $id => $otherNode ) {
 			if ( isset( $ret->nodes[$id] ) ) {
-				$ret->nodes[$id] = $ret->nodes[$id]->asMergedWith( $otherNode, $dimDepth );
+				$ret->nodes[$id] = $ret->nodes[$id]->asMergedWith( $otherNode );
 			} elseif ( count( $ret->nodes ) < self::LINES_HARD_LIMIT ) {
 				$ret->nodes[$id] = $otherNode;
 			} else {
