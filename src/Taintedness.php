@@ -440,10 +440,6 @@ class Taintedness {
 		return $ret->asShared();
 	}
 
-	public function getKeysTaintedness(): int {
-		return $this->keysTaint;
-	}
-
 	/**
 	 * Create a new object with $this at the given $offset (if scalar) or as unknown object.
 	 *
@@ -536,6 +532,7 @@ class Taintedness {
 		$ret = clone $this;
 
 		$ret->flags |= $other->flags;
+		$ret->keysTaint |= $other->keysTaint;
 		$ret->dimTaint = array_replace( $ret->dimTaint, $other->dimTaint );
 		if ( $other->unknownDimsTaint ) {
 			if ( $ret->unknownDimsTaint ) {

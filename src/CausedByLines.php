@@ -729,6 +729,65 @@ class CausedByLines {
 		);
 	}
 
+	/**
+	 * Returns a copy of $this with the taintedness of each entry changed by {@see Taintedness::withoutKeys}.
+	 * MethodLinks has no method for the same change, so the links of each entry are collapsed.
+	 */
+	public function asAllWithoutKeys(): self {
+		return $this->withMappedTaintAndCollapsedLinks(
+			static fn ( Taintedness $eTaint ): Taintedness => $eTaint->withoutKeys()
+		);
+	}
+
+	/**
+	 * Returns a copy of $this with the taintedness of each entry changed by
+	 * {@see Taintedness::asKnownKeysMadeUnknown}. MethodLinks has no method for the same change, so the links of each
+	 * entry are collapsed.
+	 */
+	public function asAllKnownKeysMadeUnknown(): self {
+		return $this->withMappedTaintAndCollapsedLinks(
+			static fn ( Taintedness $eTaint ): Taintedness => $eTaint->asKnownKeysMadeUnknown()
+		);
+	}
+
+	/**
+	 * Returns a copy of $this with the taintedness of each entry changed by
+	 * {@see Taintedness::asKnownIntKeysMadeUnknown}. MethodLinks has no method for the same change, so the links of
+	 * each entry are collapsed.
+	 */
+	public function asAllKnownIntKeysMadeUnknown(): self {
+		return $this->withMappedTaintAndCollapsedLinks(
+			static fn ( Taintedness $eTaint ): Taintedness => $eTaint->asKnownIntKeysMadeUnknown()
+		);
+	}
+
+	/**
+	 * Returns a copy of $this where each entry with SQL taintedness also has SQL_NUMKEY taintedness on the whole
+	 * value. Use it for the lines of a value that gets numeric keys, like the taintedness of the value.
+	 */
+	public function asAllWithNumkeyForSQL(): self {
+		return $this->withMappedEntries(
+			static fn ( Taintedness $eTaint, ?MethodLinks $eLinks ): CausedByEntry => new CausedByEntry(
+				$eTaint->has( SecurityCheckPlugin::SQL_TAINT )
+					? $eTaint->with( SecurityCheckPlugin::SQL_NUMKEY_TAINT )
+					: $eTaint,
+				$eLinks
+			)
+		);
+	}
+
+	/**
+	 * @param callable(Taintedness):Taintedness $taintMapper
+	 */
+	private function withMappedTaintAndCollapsedLinks( callable $taintMapper ): self {
+		return $this->withMappedEntries(
+			static fn ( Taintedness $eTaint, ?MethodLinks $eLinks ): CausedByEntry => new CausedByEntry(
+				$taintMapper( $eTaint ),
+				$eLinks?->asCollapsed()
+			)
+		);
+	}
+
 	public function asAllValueFirstLevel(): self {
 		return $this->withMappedEntries(
 			static fn ( Taintedness $eTaint, ?MethodLinks $eLinks ): CausedByEntry => new CausedByEntry(

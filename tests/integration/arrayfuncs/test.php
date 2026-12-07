@@ -157,7 +157,7 @@ function testArrayReplace() {
 	$unknownKeySafeArr = [ $_GET['unknown'] => 'safe' ];
 	$unknownKeyUnsafeArr = [ $_GET['unknown'] => $_GET['unsafe'] ];
 	echo array_replace( $safeArr, $unsafeArr ); // Unsafe
-	echo array_replace( $safeArr, $unknownKeySafeArr ); // Safe
+	echo array_replace( $safeArr, $unknownKeySafeArr ); // Unsafe (the keys are tainted, as for array_merge)
 	echo array_replace( $safeArr, $unknownKeyUnsafeArr ); // Unsafe
 	echo array_replace( $unsafeArr, $safeArr ); // Safe
 	echo array_replace( $unsafeArr, $unknownKeySafeArr ); // Unsafe

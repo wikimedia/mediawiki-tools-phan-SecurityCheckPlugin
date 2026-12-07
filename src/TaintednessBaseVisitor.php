@@ -2461,7 +2461,8 @@ trait TaintednessBaseVisitor {
 					$taint = $taint->with( SecurityCheckPlugin::SQL_NUMKEY_TAINT );
 				}
 				$links = MethodLinks::emptySingleton();
-				$error = $preserveArgumentsData[0][2]->asAllCollapsed()->asIntersectedWithTaintedness( $taint );
+				$error = $preserveArgumentsData[0][2]->asAllWithoutKeys()->asAllWithNumkeyForSQL()
+					->asIntersectedWithTaintedness( $taint );
 				return new TaintednessWithError( $taint, $error, $links );
 			// Functions that return a key from the array (first and only parameter)
 			case 'key':
@@ -2495,10 +2496,22 @@ trait TaintednessBaseVisitor {
 				if ( !isset( $preserveArgumentsData[0] ) ) {
 					return TaintednessWithError::emptySingleton();
 				}
-				$taint = $preserveArgumentsData[0][0]->asKeyForForeach()
+				$taint = $preserveArgumentsData[0][0]->asKeyForForeach()->asMaybeMovedAtOffset( null )
 					->withAddedKeysTaintedness( $preserveArgumentsData[0][0]->asValueFirstLevel()->get() );
+				// A numkey sink finds SQL taintedness in the own taintedness and in the keys, but not at an unknown
+				// offset (see Taintedness::intersectForSink). So add SQL_NUMKEY, as for array_values.
+				$hasSQL = $taint->has( SecurityCheckPlugin::SQL_TAINT );
+				if ( $hasSQL ) {
+					$taint = $taint->with( SecurityCheckPlugin::SQL_NUMKEY_TAINT );
+				}
 				$links = MethodLinks::emptySingleton();
-				$error = $preserveArgumentsData[0][2]->asAllCollapsed()->asIntersectedWithTaintedness( $taint );
+				$argError = $preserveArgumentsData[0][2];
+				$error = $argError->asAllKeyForForeach()->asAllMaybeMovedAtOffset( null )
+					->asMergedWith( $argError->asAllValueFirstLevel()->asAllMovedToKeys() );
+				if ( $hasSQL ) {
+					$error = $error->asAllWithNumkeyForSQL();
+				}
+				$error = $error->asIntersectedWithTaintedness( $taint );
 				return new TaintednessWithError( $taint, $error, $links );
 			case 'implode':
 			case 'join':
@@ -2519,7 +2532,7 @@ trait TaintednessBaseVisitor {
 				if ( isset( $preserveArgumentsData[1] ) ) {
 					$arrayTaint = $preserveArgumentsData[1][0]->withoutKeys()->asCollapsed();
 					$arrayLinks = MethodLinks::emptySingleton();
-					$arrayError = $preserveArgumentsData[1][2]->asAllCollapsed();
+					$arrayError = $preserveArgumentsData[1][2]->asAllWithoutKeys()->asAllCollapsed();
 
 					$combinedTaint = $combinedTaint->asMergedWith( $arrayTaint );
 					$combinedLinks = $combinedLinks->asMergedWith( $arrayLinks );
@@ -2536,10 +2549,10 @@ trait TaintednessBaseVisitor {
 				}
 				$preservedArgTaint = $preserveArgumentsData[2][0];
 				// TODO: We may actually be able to infer the actual keys, instead of setting as unknown
-				$taint = Taintedness::newFromShape( [], $preservedArgTaint );
+				$taint = $preservedArgTaint->asMaybeMovedAtOffset( null );
 				$links = MethodLinks::emptySingleton();
 				// TODO: We should also add numkey if the argument has sql.
-				$error = $preserveArgumentsData[2][2]->asAllCollapsed()
+				$error = $preserveArgumentsData[2][2]->asAllMaybeMovedAtOffset( null )
 					->asIntersectedWithTaintedness( $preservedArgTaint );
 				return new TaintednessWithError( $taint, $error, $links );
 			case 'array_fill_keys':
@@ -2551,7 +2564,7 @@ trait TaintednessBaseVisitor {
 				if ( isset( $preserveArgumentsData[0] ) ) {
 					$keysTaintedness = $preserveArgumentsData[0][0]->asValueFirstLevel();
 					$keysLinks = MethodLinks::emptySingleton();
-					$keysError = $preserveArgumentsData[0][2]->asAllCollapsed();
+					$keysError = $preserveArgumentsData[0][2]->asAllValueFirstLevel()->asAllMovedToKeys();
 
 					$taint = $taint->withAddedKeysTaintedness( $keysTaintedness->get() );
 					$links = $links->withKeysLinks( $keysLinks->getLinksCollapsing() );
@@ -2562,12 +2575,12 @@ trait TaintednessBaseVisitor {
 				if ( isset( $preserveArgumentsData[1] ) ) {
 					$valueTaint = $preserveArgumentsData[1][0];
 					$valueLinks = MethodLinks::emptySingleton();
-					$valueError = $preserveArgumentsData[1][2]->asAllCollapsed();
+					$valueError = $preserveArgumentsData[1][2];
 
 					$taint = $taint->withAddedOffsetTaintedness( null, $valueTaint );
 					$links = $links->withLinksAtDim( null, $valueLinks );
 					$error = $error->asMergedWith(
-						$valueError->asIntersectedWithTaintedness( $valueTaint )
+						$valueError->asAllMaybeMovedAtOffset( null )->asIntersectedWithTaintedness( $valueTaint )
 					);
 				}
 				return new TaintednessWithError( $taint, $error, $links );
@@ -2580,7 +2593,7 @@ trait TaintednessBaseVisitor {
 				if ( isset( $preserveArgumentsData[0] ) ) {
 					$keysTaintedness = $preserveArgumentsData[0][0]->asValueFirstLevel();
 					$keysLinks = MethodLinks::emptySingleton();
-					$keysError = $preserveArgumentsData[0][2]->asAllCollapsed();
+					$keysError = $preserveArgumentsData[0][2]->asAllValueFirstLevel()->asAllMovedToKeys();
 
 					$taint = $taint->withAddedKeysTaintedness( $keysTaintedness->get() );
 					$links = $links->withKeysLinks( $keysLinks->getLinksCollapsing() );
@@ -2591,7 +2604,7 @@ trait TaintednessBaseVisitor {
 				if ( isset( $preserveArgumentsData[1] ) ) {
 					$valueTaint = $preserveArgumentsData[1][0]->withoutKeys();
 					$valueLinks = MethodLinks::emptySingleton();
-					$valueError = $preserveArgumentsData[1][2]->asAllCollapsed();
+					$valueError = $preserveArgumentsData[1][2]->asAllWithoutKeys();
 
 					$taint = $taint->asMergedWith( $valueTaint );
 					$links = $links->asMergedWith( $valueLinks );
@@ -2608,7 +2621,8 @@ trait TaintednessBaseVisitor {
 				}
 				$taint = $preserveArgumentsData[0][0]->asKnownKeysMadeUnknown();
 				$links = MethodLinks::emptySingleton();
-				$error = $preserveArgumentsData[0][2]->asAllCollapsed()->asIntersectedWithTaintedness( $taint );
+				$error = $preserveArgumentsData[0][2]->asAllKnownKeysMadeUnknown()
+					->asIntersectedWithTaintedness( $taint );
 				return new TaintednessWithError( $taint, $error, $links );
 			case 'array_diff':
 			case 'array_diff_assoc':
@@ -2645,7 +2659,7 @@ trait TaintednessBaseVisitor {
 				// The shape is destroyed to avoid pretending that we know anything about the final shape of the array.
 				return new TaintednessWithError(
 					$taint->asKnownKeysMadeUnknown(),
-					$error->asAllCollapsed(),
+					$error->asAllKnownKeysMadeUnknown(),
 					$links
 				);
 			case 'array_intersect':
@@ -2669,7 +2683,7 @@ trait TaintednessBaseVisitor {
 					// No argument besides the first one can contribute to caused-by lines, although
 					// ideally we would intersect $error with the current error.
 				}
-				return new TaintednessWithError( $taint, $error->asAllCollapsed(), $links );
+				return new TaintednessWithError( $taint, $error->asAllKnownKeysMadeUnknown(), $links );
 			case 'array_intersect_key':
 				// array_intersect_key( $arr, $x_1, ..., $x_n ) is similar to array_intersect, but here two elements are
 				// considered equal if they have the same key (irregardless of the value).
@@ -2737,7 +2751,7 @@ trait TaintednessBaseVisitor {
 				}
 				$preservedArgTaint = $preserveArgumentsData[0][0]->asKnownKeysMadeUnknown();
 				$preservedArgLinks = MethodLinks::emptySingleton();
-				$preservedArgError = $preserveArgumentsData[0][2]->asAllCollapsed();
+				$preservedArgError = $preserveArgumentsData[0][2]->asAllKnownKeysMadeUnknown();
 				return new TaintednessWithError(
 					$preservedArgTaint,
 					$preservedArgError->asIntersectedWithTaintedness( $preservedArgTaint ),
@@ -2775,11 +2789,12 @@ trait TaintednessBaseVisitor {
 
 				if ( $preserveKeys ) {
 					$preservedArgTaint = $preserveArgumentsData[0][0];
+					$preservedArgError = $preserveArgumentsData[0][2];
 				} else {
 					$preservedArgTaint = $preserveArgumentsData[0][0]->asKnownIntKeysMadeUnknown();
+					$preservedArgError = $preserveArgumentsData[0][2]->asAllKnownIntKeysMadeUnknown();
 				}
 				$preservedArgLinks = MethodLinks::emptySingleton();
-				$preservedArgError = $preserveArgumentsData[0][2]->asAllCollapsed();
 				return new TaintednessWithError(
 					$preservedArgTaint,
 					$preservedArgError->asIntersectedWithTaintedness( $preservedArgTaint ),
@@ -2800,12 +2815,12 @@ trait TaintednessBaseVisitor {
 				if ( isset( $preserveArgumentsData[2] ) ) {
 					$valArgTaint = $preserveArgumentsData[2][0];
 					$valArgLinks = MethodLinks::emptySingleton();
-					$valArgError = $preserveArgumentsData[2][2]->asAllCollapsed();
+					$valArgError = $preserveArgumentsData[2][2];
 
 					$taint = $taint->withAddedOffsetTaintedness( null, $valArgTaint );
 					$links = $links->withLinksAtDim( null, $valArgLinks );
 					$error = $error->asMergedWith(
-						$valArgError->asIntersectedWithTaintedness( $valArgTaint )
+						$valArgError->asAllMaybeMovedAtOffset( null )->asIntersectedWithTaintedness( $valArgTaint )
 					);
 				}
 				return new TaintednessWithError( $taint, $error, $links );
@@ -2818,7 +2833,7 @@ trait TaintednessBaseVisitor {
 				}
 				$preservedArgTaint = $preserveArgumentsData[0][0]->asKnownKeysMadeUnknown();
 				$preservedArgLinks = MethodLinks::emptySingleton();
-				$preservedArgError = $preserveArgumentsData[0][2]->asAllCollapsed();
+				$preservedArgError = $preserveArgumentsData[0][2]->asAllKnownKeysMadeUnknown();
 				return new TaintednessWithError(
 					$preservedArgTaint,
 					$preservedArgError->asIntersectedWithTaintedness( $preservedArgTaint ),
@@ -2837,9 +2852,8 @@ trait TaintednessBaseVisitor {
 				$error = $firstArgData[2]->asIntersectedWithTaintedness( $taint );
 				foreach ( $preserveArgumentsData as [ $argTaint, $argLinks, $argError ] ) {
 					$taint = $taint->asArrayReplaceWith( $argTaint );
-					// Note: we may be adding too many caused-by lines here
 					$error = $error->asMergedWith(
-						$argError->asAllCollapsed()->asIntersectedWithTaintedness( $argTaint )
+						$argError->asIntersectedWithTaintedness( $argTaint )
 					);
 				}
 				return new TaintednessWithError( $taint, $error, $links );
@@ -2868,7 +2882,7 @@ trait TaintednessBaseVisitor {
 				foreach ( $preserveArgumentsData as [ $curArgTaintedness, $baseArgLinks, $baseArgError ] ) {
 					$preservedArgTaint = $curArgTaintedness->asKnownKeysMadeUnknown();
 					$preservedArgLinks = MethodLinks::emptySingleton();
-					$preservedArgError = $baseArgError->asAllCollapsed();
+					$preservedArgError = $baseArgError->asAllKnownKeysMadeUnknown();
 
 					$taint = $taint->asMergedWith( $preservedArgTaint );
 					$links = $links->asMergedWith( $preservedArgLinks );
@@ -2894,17 +2908,17 @@ trait TaintednessBaseVisitor {
 				}
 
 				if ( $preserveKeys ) {
-					$taint = Taintedness::newFromShape(
-						[],
-						$preserveArgumentsData[0][0],
-						$preserveArgumentsData[0][0]->getKeysTaintedness()
-					);
+					// The outer array is a list: only the keys of each chunk come from the argument.
+					$taint = $preserveArgumentsData[0][0];
+					$chunkError = $preserveArgumentsData[0][2];
 				} else {
-					$taint = Taintedness::newFromShape( [], $preserveArgumentsData[0][0]->withoutKeys() );
+					$taint = $preserveArgumentsData[0][0]->withoutKeys();
+					$chunkError = $preserveArgumentsData[0][2]->asAllWithoutKeys();
 				}
 
+				$taint = $taint->asMaybeMovedAtOffset( null );
 				$links = MethodLinks::emptySingleton();
-				$error = $preserveArgumentsData[0][2]->asAllCollapsed()->asIntersectedWithTaintedness( $taint );
+				$error = $chunkError->asAllMaybeMovedAtOffset( null )->asIntersectedWithTaintedness( $taint );
 				return new TaintednessWithError( $taint, $error, $links );
 			default:
 				return null;
