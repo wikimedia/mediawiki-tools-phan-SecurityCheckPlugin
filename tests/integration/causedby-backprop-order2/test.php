@@ -26,7 +26,7 @@ function execParamWithAddedShellAndReturnIt( $par3 ) {
 	return $d;
 }
 
-shell_exec( execParamWithAddedShellAndReturnIt( 'safe' ) ); // ShellInjection caused by 26, 24, 19, 18, 16, annotation
+shell_exec( execParamWithAddedShellAndReturnIt( 'safe' ) ); // ShellInjection caused by 26, 24, 19, 16, annotation, 18, annotation
 // For the following line we must have:
 // * TODO: ShellInjection caused by: ( 26, 24, 19, 18, 16, annotation ) [direct taint], ( 23, 24, 15, 17, 9, 10, 19, 26 ) [preserved taint]
 // * TODO: XSS caused by 23, 24, 15, 17, 9, 10, 19, 25

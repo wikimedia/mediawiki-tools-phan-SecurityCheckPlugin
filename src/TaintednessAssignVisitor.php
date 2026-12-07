@@ -54,6 +54,9 @@ class TaintednessAssignVisitor extends PluginAwareBaseAnalysisVisitor {
 	 * @param Closure|bool $rhsIsArrayOrGetter
 	 * @phan-param Closure():bool|bool $rhsIsArrayOrGetter
 	 * @param int $depth
+	 * @param bool $keepsCurrentLines Keep all the current lines of the LHS, also when overriding. Use it for a
+	 *   compound assignment (e.g. `.=`): the new value contains the current value, but the current lines are not
+	 *   inputs of the new step.
 	 */
 	public function __construct(
 		CodeBase $code_base,
@@ -64,7 +67,8 @@ class TaintednessAssignVisitor extends PluginAwareBaseAnalysisVisitor {
 		Taintedness $errorTaint,
 		MethodLinks $errorLinks,
 		$rhsIsArrayOrGetter,
-		int $depth = 0
+		int $depth = 0,
+		private readonly bool $keepsCurrentLines = false
 	) {
 		parent::__construct( $code_base, $context );
 		$this->rightTaint = $rightTaint;
@@ -270,10 +274,13 @@ class TaintednessAssignVisitor extends PluginAwareBaseAnalysisVisitor {
 			CausedByStep::ROLE_ASSIGNMENT,
 		);
 		// The current lines that stay are not inputs of the new step, because the new step gets its value only from
-		// the RHS. In an assignment to an offset, all current lines stay, without the replaced offsets if overriding.
-		// In other assignments, no current line stays if overriding. For example, after `$a['x'] = $b; $a['y'] = $c;`,
-		// the step of the second assignment does not lead to the step of the first.
-		if ( $this->dimDepth > 0 ) {
+		// the RHS. In a compound assignment (e.g. `$a .= $b`), all current lines stay: the new value contains the
+		// current value. In an assignment to an offset, all current lines stay, without the replaced offsets if
+		// overriding. In other assignments, no current line stays if overriding. For example, after
+		// `$a['x'] = $b; $a['y'] = $c;`, the step of the second assignment does not lead to the step of the first.
+		if ( $this->keepsCurrentLines ) {
+			$curError = self::getCausedByRaw( $variableObj ) ?? CausedByLines::emptySingleton();
+		} elseif ( $this->dimDepth > 0 ) {
 			$curError = self::getCausedByRaw( $variableObj ) ?? CausedByLines::emptySingleton();
 			if ( $override ) {
 				// Remove the replaced offsets from the current lines, because they are now irrelevant. A line that is

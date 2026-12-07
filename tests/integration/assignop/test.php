@@ -101,3 +101,10 @@ function nullCoalescePreservesTaint() {
 	$unsafe ??= $_GET['y'];
 	echo $unsafe; // Unsafe
 }
+
+function unknownOffsetKeepsLHSLines() {
+	$c = [ 'k' => $_GET['x'] ];
+	// The new step gets the LHS taint at the unknown offset, so it leads to the LHS lines.
+	$c[$GLOBALS['u']] .= 'safe';
+	echo $c['dunno']; // Unsafe, caused by 108 and 106
+}

@@ -343,17 +343,30 @@ class TaintednessVisitor extends PluginAwarePostAnalysisVisitor {
 			$node->flags,
 			$mask
 		);
-		$allError = $lhsTaintedness->getError()->asMergedWith( $rhsTaintedness->getError() );
 		$allLinks = $lhsTaintedness->getMethodLinks()->asMergedWith( $rhsTaintedness->getMethodLinks() );
 
+		if ( $this->lhsHasUnknownOffset( $lhs ) ) {
+			// The LHS value is read from all the offsets, but it is written at an unknown offset. So, the new step
+			// gets the whole new value, and the LHS lines are also inputs of the new step.
+			$inputLines = $lhsTaintedness->getError()->asMergedWith( $rhsTaintedness->getError() );
+			$stepTaint = $allRHSTaint;
+			$stepLinks = $allLinks;
+		} else {
+			// If writing to known offsets, the inputs of the new step are only the RHS lines, because the step adds
+			// only the RHS taint. The LHS lines stay in the LHS, but the new step does not lead to them.
+			$inputLines = $rhsTaintedness->getError();
+			$stepTaint = $rhsTaintedness->getTaintedness();
+			$stepLinks = $rhsTaintedness->getMethodLinks();
+		}
 		$curTaint = $this->doVisitAssign(
 			$lhs,
 			$rhs,
 			$allRHSTaint,
-			$allError,
+			$inputLines,
 			$allLinks,
-			$rhsTaintedness->getTaintedness(),
-			$rhsTaintedness->getMethodLinks()
+			$stepTaint,
+			$stepLinks,
+			true
 		);
 		// TODO Links and error?
 		$this->curTaintWithError = new TaintednessWithError(
@@ -362,6 +375,20 @@ class TaintednessVisitor extends PluginAwarePostAnalysisVisitor {
 			MethodLinks::emptySingleton()
 		);
 		$this->setCachedData( $node );
+	}
+
+	/**
+	 * Whether an offset in the LHS of an assignment is not a known scalar (e.g. `$a[$x]` or `$a[$x]['y']`).
+	 */
+	private function lhsHasUnknownOffset( Node $lhs ): bool {
+		while ( $lhs instanceof Node && $lhs->kind === \ast\AST_DIM ) {
+			$dim = $lhs->children['dim'];
+			if ( $dim === null || $this->resolveOffset( $dim ) instanceof Node ) {
+				return true;
+			}
+			$lhs = $lhs->children['expr'];
+		}
+		return false;
 	}
 
 	/**
@@ -419,6 +446,7 @@ class TaintednessVisitor extends PluginAwarePostAnalysisVisitor {
 	 * @param MethodLinks $rhsLinks
 	 * @param Taintedness $errorTaint
 	 * @param MethodLinks $errorLinks
+	 * @param bool $keepsCurrentLines See TaintednessAssignVisitor::__construct
 	 */
 	private function doVisitAssign(
 		Node $lhs,
@@ -427,7 +455,8 @@ class TaintednessVisitor extends PluginAwarePostAnalysisVisitor {
 		CausedByLines $rhsError,
 		MethodLinks $rhsLinks,
 		Taintedness $errorTaint,
-		MethodLinks $errorLinks
+		MethodLinks $errorLinks,
+		bool $keepsCurrentLines = false
 	): Taintedness {
 		$vis = new TaintednessAssignVisitor(
 			$this->code_base,
@@ -439,7 +468,9 @@ class TaintednessVisitor extends PluginAwarePostAnalysisVisitor {
 			$errorLinks,
 			function () use ( $rhs ): bool {
 				return $this->nodeIsArray( $rhs );
-			}
+			},
+			0,
+			$keepsCurrentLines
 		);
 		$vis( $lhs );
 		return $rhsTaint;
