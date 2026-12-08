@@ -63,10 +63,10 @@ $arr = [
 	'unsafe' => 'now-safe'
 ] + $arr;
 
-echo $arr['safe']; // Unsafe
+echo $arr['safe']; // Unsafe, caused by 61 (not 50: the array addition at line 50 ignores this offset)
 echo $arr['unsafe']; // Safe
 echo $arr['newunsafe']; // Unsafe
-echo $arr; // Unsafe
+echo $arr; // Unsafe, caused by 61 and 50 (not 44: line 61 replaces the unsafe offset of line 44)
 
 $arr = [ 'safe' => 'safe', 'unsafe' => $_GET['foo'] ];
 $tempVar = $arr;

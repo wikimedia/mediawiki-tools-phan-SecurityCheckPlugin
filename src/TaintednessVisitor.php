@@ -326,6 +326,7 @@ class TaintednessVisitor extends PluginAwarePostAnalysisVisitor {
 		$rhs = $node->children['expr'];
 		$lhsTaintedness = $this->getTaintedness( $lhs );
 		$rhsTaintedness = $this->getTaintedness( $rhs );
+		$rhsTaintednessInResult = self::getRHSInBinOpResult( $lhsTaintedness, $rhsTaintedness, $node->flags );
 
 		if ( property_exists( $node, 'assignTaintMask' ) ) {
 			// @phan-suppress-next-line PhanUndeclaredProperty
@@ -348,15 +349,15 @@ class TaintednessVisitor extends PluginAwarePostAnalysisVisitor {
 		if ( $this->lhsHasUnknownOffset( $lhs ) ) {
 			// The LHS value is read from all the offsets, but it is written at an unknown offset. So, the new step
 			// gets the whole new value, and the LHS lines are also inputs of the new step.
-			$inputLines = $lhsTaintedness->getError()->asMergedWith( $rhsTaintedness->getError() );
+			$inputLines = $lhsTaintedness->getError()->asMergedWith( $rhsTaintednessInResult->getError() );
 			$stepTaint = $allRHSTaint;
 			$stepLinks = $allLinks;
 		} else {
 			// If writing to known offsets, the inputs of the new step are only the RHS lines, because the step adds
 			// only the RHS taint. The LHS lines stay in the LHS, but the new step does not lead to them.
-			$inputLines = $rhsTaintedness->getError();
-			$stepTaint = $rhsTaintedness->getTaintedness();
-			$stepLinks = $rhsTaintedness->getMethodLinks();
+			$inputLines = $rhsTaintednessInResult->getError();
+			$stepTaint = $rhsTaintednessInResult->getTaintedness();
+			$stepLinks = $rhsTaintednessInResult->getMethodLinks();
 		}
 		$curTaint = $this->doVisitAssign(
 			$lhs,
@@ -505,12 +506,35 @@ class TaintednessVisitor extends PluginAwarePostAnalysisVisitor {
 			$node->flags,
 			$mask
 		);
+		$rightTaintInResult = self::getRHSInBinOpResult( $leftTaint, $rightTaint, $node->flags );
 		$this->curTaintWithError = new TaintednessWithError(
 			$curTaint,
-			$leftTaint->getError()->asMergedWith( $rightTaint->getError() ),
-			$leftTaint->getMethodLinks()->asMergedWith( $rightTaint->getMethodLinks() )
+			$leftTaint->getError()->asMergedWith( $rightTaintInResult->getError() ),
+			$leftTaint->getMethodLinks()->asMergedWith( $rightTaintInResult->getMethodLinks() )
 		);
 		$this->setCachedData( $node );
+	}
+
+	/**
+	 * For a binary operation ($op), this returns the taintedness and lines that the RHS adds to the result.
+	 * The method links do not change: the callers merge the links of both operands for all operators.
+	 */
+	private static function getRHSInBinOpResult(
+		TaintednessWithError $left,
+		TaintednessWithError $right,
+		int $op
+	): TaintednessWithError {
+		if ( $op !== \ast\flags\BINARY_ADD ) {
+			return $right;
+		}
+		// For array plus, the known offsets of the left operand replace the same offsets of the right operand. So they
+		// are removed from the RHS.
+		$leftTaint = $left->getTaintedness();
+		return new TaintednessWithError(
+			$right->getTaintedness()->withoutKnownKeysFrom( $leftTaint ),
+			$right->getError()->asAllWithoutKnownKeysFrom( $leftTaint ),
+			$right->getMethodLinks()
+		);
 	}
 
 	/**

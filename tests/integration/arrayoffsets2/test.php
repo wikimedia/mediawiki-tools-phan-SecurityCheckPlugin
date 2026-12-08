@@ -103,7 +103,7 @@ echo $arr1['l1']['l2']['unsafe']; // Unsafe
 
 $arr1 = $arr0;
 $arr1[$GLOBALS['foo']] += $arr2[$GLOBALS['baz']];
-echo $arr1; // Unsafe
+echo $arr1; // Unsafe, caused by 105, 104 and 81 (not 89: the LHS offsets replace all the RHS offsets)
 echo $arr1['dunno']; // Unsafe
 echo $arr1['l1']; // Unsafe
 echo $arr1['l1']['l2']; // Unsafe
@@ -112,7 +112,7 @@ echo $arr1['l1']['l2']['unsafe']; // Unsafe
 
 $arr1 = $arr0;
 $arr1['l1'][$GLOBALS['foo']] += $arr2['l1']['l2'];
-echo $arr1; // Unsafe
+echo $arr1; // Unsafe, caused by 114, 113 and 81 (not 89: the LHS offsets replace all the RHS offsets)
 echo $arr1['dunno']; // Safe, unknown key but no unknown keys were assigned
 echo $arr1['l1']; // Unsafe
 echo $arr1['l1']['l2']; // Unsafe
