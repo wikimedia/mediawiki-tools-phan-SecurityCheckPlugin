@@ -344,7 +344,7 @@ class TaintednessVisitor extends PluginAwarePostAnalysisVisitor {
 			$node->flags,
 			$mask
 		);
-		$allLinks = $lhsTaintedness->getMethodLinks()->asMergedWith( $rhsTaintedness->getMethodLinks() );
+		$allLinks = $lhsTaintedness->getMethodLinks()->asMergedWith( $rhsTaintednessInResult->getMethodLinks() );
 
 		if ( $this->lhsHasUnknownOffset( $lhs ) ) {
 			// The LHS value is read from all the offsets, but it is written at an unknown offset. So, the new step
@@ -516,8 +516,7 @@ class TaintednessVisitor extends PluginAwarePostAnalysisVisitor {
 	}
 
 	/**
-	 * For a binary operation ($op), this returns the taintedness and lines that the RHS adds to the result.
-	 * The method links do not change: the callers merge the links of both operands for all operators.
+	 * For a binary operation ($op), this returns the taintedness, lines and links that the RHS adds to the result.
 	 */
 	private static function getRHSInBinOpResult(
 		TaintednessWithError $left,
@@ -533,7 +532,7 @@ class TaintednessVisitor extends PluginAwarePostAnalysisVisitor {
 		return new TaintednessWithError(
 			$right->getTaintedness()->withoutKnownKeysFrom( $leftTaint ),
 			$right->getError()->asAllWithoutKnownKeysFrom( $leftTaint ),
-			$right->getMethodLinks()
+			$right->getMethodLinks()->withoutKnownKeysFrom( $leftTaint )
 		);
 	}
 

@@ -2652,9 +2652,12 @@ trait TaintednessBaseVisitor {
 				/** @var Taintedness $taint */
 				[ $taint, $links, $error ] = array_shift( $preserveArgumentsData );
 				foreach ( $preserveArgumentsData as $argData ) {
+					// The known keys of the other arguments are not in the result. So, remove them from the
+					// taintedness, the lines and the links of the first argument. The other arguments do not add
+					// lines or links.
 					$taint = $taint->withoutKnownKeysFrom( $argData[0] );
-					// No argument besides the first one can contribute to caused-by lines, although
-					// ideally we would remove the current error from $error.
+					$error = $error->asAllWithoutKnownKeysFrom( $argData[0] );
+					$links = $links->withoutKnownKeysFrom( $argData[0] );
 				}
 				// The shape is destroyed to avoid pretending that we know anything about the final shape of the array.
 				return new TaintednessWithError(

@@ -295,6 +295,24 @@ class MethodLinks {
 	}
 
 	/**
+	 * Returns a copy of $this without the links of all known offsets of $taintedness. This is the equivalent of
+	 * {@see Taintedness::withoutKnownKeysFrom} for links.
+	 */
+	public function withoutKnownKeysFrom( Taintedness $taintedness ): self {
+		if ( !$this->dimLinks ) {
+			return $this;
+		}
+		$ret = null;
+		foreach ( $taintedness->getKnownKeys() as $key ) {
+			if ( isset( $this->dimLinks[$key] ) ) {
+				$ret ??= clone $this;
+				unset( $ret->dimLinks[$key] );
+			}
+		}
+		return $ret ?? $this;
+	}
+
+	/**
 	 * Returns a copy of $this without the known offsets that {@see self::asMergedForAssignment} replaces when it
 	 * merges $other at the same $depth. Other links do not change, because asMergedForAssignment does not replace
 	 * them.

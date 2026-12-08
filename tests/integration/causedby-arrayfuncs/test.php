@@ -54,3 +54,21 @@ execNumkey( array_flip( [ $_GET['x'] => 'safe' ] ) ); // SQLi (the keys of the a
 foreach ( array_chunk( $m, 1, true ) as $key => $_ ) { echo $key; } // Safe (the outer keys are always integers)
 foreach ( array_chunk( $m, 1, true )[0] as $key => $_ ) { echo $key; } // Caused by 55, 13
 echo array_keys( array_chunk( $m, 1, true ) ); // Safe (the outer keys are always integers)
+
+$d = [];
+$d['s'] = $_GET['e'];
+$d['t'] = $_GET['f'];
+echo array_diff_key( $d, [ 's' => 1 ] ); // Caused by 60 (not 59: array_diff_key removes the offset 's')
+
+function diffKeyLinks( $par ) {
+	$arr = [ 's' => $par, 't' => 'safe' ];
+	echo array_diff_key( $arr, [ 's' => 1 ] );
+}
+diffKeyLinks( $_GET['x'] ); // Safe, array_diff_key removes the offset 's'
+
+function diffKeyLinksOther( $par ) {
+	$arr = [ 's' => 'safe', 't' => $par ];
+	echo array_diff_key( $arr, [ 's' => 1 ] );
+}
+
+diffKeyLinksOther( $_GET['x'] ); // TODO: XSS caused by 70 and 71.

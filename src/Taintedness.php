@@ -270,6 +270,13 @@ class Taintedness {
 	}
 
 	/**
+	 * @return array<int|string> The known offsets of $this. The offsets inside these offsets are not included.
+	 */
+	public function getKnownKeys(): array {
+		return array_keys( $this->dimTaint );
+	}
+
+	/**
 	 * Returns a copy of $this without offset data from all known offsets of $other.
 	 */
 	public function withoutKnownKeysFrom( self $other ): self {

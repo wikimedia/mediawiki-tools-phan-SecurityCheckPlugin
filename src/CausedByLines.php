@@ -596,13 +596,16 @@ class CausedByLines {
 	}
 
 	/**
-	 * Returns a copy of $this, where the taintedness of each entry has no data for the known offsets of $taintedness.
-	 * Use it for the right operand of an array addition: the known offsets of the left operand replace these offsets.
+	 * Returns a copy of $this, where the taintedness and the links of each entry have no data for the known offsets of
+	 * $taintedness. Use it when an operation removes these offsets, e.g. for the right operand of an array addition:
+	 * the known offsets of the left operand replace these offsets.
 	 */
 	public function asAllWithoutKnownKeysFrom( Taintedness $taintedness ): self {
 		return $this->withMappedEntries(
-			static fn ( Taintedness $eTaint, ?MethodLinks $eLinks ): CausedByEntry =>
-				new CausedByEntry( $eTaint->withoutKnownKeysFrom( $taintedness ), $eLinks )
+			static fn ( Taintedness $eTaint, ?MethodLinks $eLinks ): CausedByEntry => new CausedByEntry(
+				$eTaint->withoutKnownKeysFrom( $taintedness ),
+				$eLinks?->withoutKnownKeysFrom( $taintedness )
+			)
 		);
 	}
 
