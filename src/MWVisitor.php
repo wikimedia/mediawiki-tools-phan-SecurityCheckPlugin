@@ -13,6 +13,7 @@ use Phan\Debug;
 use Phan\Exception\CodeBaseException;
 use Phan\Exception\InvalidFQSENException;
 use Phan\Exception\IssueException;
+use Phan\Language\Context;
 use Phan\Language\Element\ClassAliasRecord;
 use Phan\Language\Element\FunctionInterface;
 use Phan\Language\Element\Method;
@@ -31,13 +32,6 @@ use const ast\AST_METHOD_CALL;
  * MediaWiki specific node visitor
  */
 class MWVisitor extends TaintednessVisitor {
-	/**
-	 * @todo This is a temporary hack. Proper solution is refactoring/avoiding overrideContext
-	 * @var bool|null
-	 * @suppress PhanWriteOnlyProtectedProperty
-	 */
-	protected $isHook;
-
 	/**
 	 * Try and recognize hook registration
 	 * @inheritDoc
@@ -224,18 +218,6 @@ class MWVisitor extends TaintednessVisitor {
 			}
 
 			// $this->debug( __METHOD__, "Dispatching $hookName to $subscriber" );
-			// This is hacky, but try to ensure that the associated line
-			// number for any issues is in the extension, and not the
-			// line where the HookContainer::register() is in MW core.
-			// FIXME: In the case of reference parameters, this is
-			// still reporting things being in MW core instead of extension.
-			$oldContext = $this->overrideContext;
-			$fContext = $func->getContext();
-			$newContext = clone $this->context;
-			$newContext = $newContext->withFile( $fContext->getFile() )
-				->withLineNumberStart( $fContext->getLineNumberStart() );
-			$this->overrideContext = $newContext;
-			$this->isHook = true;
 
 			if ( $hasPassByRef ) {
 				// Trigger an analysis of the function call (see e.g. ClosureReturnTypeOverridePlugin's
@@ -253,9 +235,6 @@ class MWVisitor extends TaintednessVisitor {
 				$analyzer->analyzeCallableWithArgumentTypes( $argumentTypes, $func, $args );
 			}
 			$this->handleMethodCall( $func, $subscriber, $args, false, true );
-
-			$this->overrideContext = $oldContext;
-			$this->isHook = false;
 		}
 	}
 
@@ -602,17 +581,25 @@ class MWVisitor extends TaintednessVisitor {
 		$taintType = new Taintedness( $taintType );
 
 		$this->backpropagateArgTaint( $callNode, $taintType );
-		if ( $value instanceof Node && $value->lineno !== $this->context->getLineNumberStart() ) {
-			$ctx = clone $this->context;
-			$this->overrideContext = $ctx->withLineNumberStart( $value->lineno );
-		}
 		$this->maybeEmitIssueSimplified(
 			$taintType,
 			$value,
 			"{STRING_LITERAL} clause is user controlled",
-			[ $option ]
+			[ $option ],
+			$this->getContextForNodeLine( $value )
 		);
-		$this->overrideContext = null;
+	}
+
+	/**
+	 * Get the context to report an issue about $node at, if $node is not on the line of the current context.
+	 * This is for calls on more than one line.
+	 */
+	private function getContextForNodeLine( mixed $node ): ?Context {
+		if ( !$node instanceof Node || $node->lineno === $this->context->getLineNumberStart() ) {
+			return null;
+		}
+		// withLineNumberStart() changes the object, so clone it.
+		return ( clone $this->context )->withLineNumberStart( $node->lineno );
 	}
 
 	/**
@@ -675,15 +662,12 @@ class MWVisitor extends TaintednessVisitor {
 					continue;
 				}
 				$onCond = $joinInfo->children[1]->children['value'];
-				if ( $onCond instanceof Node && $onCond->lineno !== $this->context->getLineNumberStart() ) {
-					$ctx = clone $this->context;
-					$this->overrideContext = $ctx->withLineNumberStart( $onCond->lineno );
-				}
 				$this->maybeEmitIssueSimplified(
 					new Taintedness( SecurityCheckPlugin::SQL_NUMKEY_EXEC_TAINT ),
 					$onCond,
 					"The ON conditions are not properly escaped for the join to `{STRING_LITERAL}`",
-					[ $tableName ]
+					[ $tableName ],
+					$this->getContextForNodeLine( $onCond )
 				);
 				if ( $onCond instanceof Node ) {
 					$this->backpropagateArgTaint(
@@ -691,7 +675,6 @@ class MWVisitor extends TaintednessVisitor {
 						new Taintedness( SecurityCheckPlugin::SQL_NUMKEY_EXEC_TAINT )
 					);
 				}
-				$this->overrideContext = null;
 			}
 		}
 	}

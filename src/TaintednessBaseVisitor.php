@@ -54,9 +54,6 @@ trait TaintednessBaseVisitor {
 	/** @var null|string|bool|resource filehandle to output debug messages */
 	private $debugOutput;
 
-	/** @var Context|null Override the file/line number to emit issues */
-	protected $overrideContext;
-
 	/**
 	 * @var bool[] FQSENs of classes without __toString, map of [ (string)FQSEN => true ]
 	 */
@@ -126,10 +123,6 @@ trait TaintednessBaseVisitor {
 			$newErrors = [ $reason ];
 		} else {
 			$newErrors = [ $this->getCausedByStep( $role, $reason, $roleFunc, $roleArgIndex ) ];
-		}
-		if ( $this->overrideContext && !( $this->isHook ?? false ) ) {
-			// @phan-suppress-previous-line PhanUndeclaredProperty
-			$newErrors[] = $this->getCausedByStep( $role, $this->overrideContext, $roleFunc, $roleArgIndex );
 		}
 
 		$hasReturnLinks = $returnLinks && !$returnLinks->isEmpty();
@@ -272,10 +265,6 @@ trait TaintednessBaseVisitor {
 			$newErrors = [ CausedByStep::newDescription( $reason ) ];
 		} else {
 			$newErrors = [ $this->getCausedByStep( $role, null, $func, $argIndex, $refArgIndex ) ];
-		}
-		if ( $this->overrideContext && !( $this->isHook ?? false ) ) {
-			// @phan-suppress-previous-line PhanUndeclaredProperty
-			$newErrors[] = $this->getCausedByStep( $role, $this->overrideContext, $func, $argIndex, $refArgIndex );
 		}
 		return $newErrors;
 	}
@@ -1673,29 +1662,27 @@ trait TaintednessBaseVisitor {
 	 * @param string $msg
 	 * @param array $params Additional parameters for the message template
 	 * @phan-param list<string|FullyQualifiedFunctionLikeName> $params
+	 * @param Context|null $issueContext See maybeEmitIssue()
 	 */
 	public function maybeEmitIssueSimplified(
 		Taintedness $lhsTaint,
 		mixed $rhsElement,
 		string $msg,
-		array $params = []
+		array $params = [],
+		?Context $issueContext = null
 	): void {
 		$rhsTaint = $this->getTaintedness( $rhsElement );
 		$this->maybeEmitIssue(
 			$lhsTaint,
 			$rhsTaint->getTaintedness(),
 			$msg . '{DETAILS}',
-			array_merge( $params, [ [ 'lines' => $rhsTaint->getError(), 'sink' => false ] ] )
+			array_merge( $params, [ [ 'lines' => $rhsTaint->getError(), 'sink' => false ] ] ),
+			$issueContext
 		);
 	}
 
 	/**
 	 * Emit an issue using the appropriate issue type
-	 *
-	 * If $this->overrideContext is set, it will use that for the
-	 * file/line number to report. This is meant as a hack, so that
-	 * in MW we can force hook related issues to be in the extension
-	 * instead of where the hook is called from in MW core.
 	 *
 	 * @param Taintedness $lhsTaint Taint of left hand side (or equivalent)
 	 * @param Taintedness $rhsTaint Taint of right hand side (or equivalent)
@@ -1703,12 +1690,15 @@ trait TaintednessBaseVisitor {
 	 * @param array|Closure $msgParamsOrGetter Message parameters passed to emitIssue. Can also be a closure
 	 * that returns said parameters, for performance.
 	 * @phan-param list|Closure():list $msgParamsOrGetter
+	 * @param Context|null $issueContext The location to report the issue at, if it is not the current context.
+	 *  The message then also gives the current context.
 	 */
 	public function maybeEmitIssue(
 		Taintedness $lhsTaint,
 		Taintedness $rhsTaint,
 		string $msg,
-		array|Closure $msgParamsOrGetter
+		array|Closure $msgParamsOrGetter,
+		?Context $issueContext = null
 	): void {
 		$rhsIsUnknown = $rhsTaint->has( SecurityCheckPlugin::UNKNOWN_TAINT );
 		if ( $rhsIsUnknown && $lhsTaint->has( SecurityCheckPlugin::ALL_EXEC_TAINT ) ) {
@@ -1727,7 +1717,6 @@ trait TaintednessBaseVisitor {
 			SecurityCheckPlugin::$pluginInstance->isFalsePositive(
 				Taintedness::flagsAsExecToYesTaint( $combinedTaintInt ),
 				$msg,
-				// FIXME should this be $this->overrideContext ?
 				$this->context,
 				$this->code_base
 			)
@@ -1744,11 +1733,9 @@ trait TaintednessBaseVisitor {
 		}
 
 		$context = $this->context;
-		if ( $this->overrideContext ) {
-			// If we are overriding the file/line number,
-			// report the original line number as well.
+		if ( $issueContext ) {
 			$msg .= " (Originally at: $this->context)";
-			$context = $this->overrideContext;
+			$context = $issueContext;
 		}
 
 		$msgParams = $msgParamsOrGetter instanceof Closure ? $msgParamsOrGetter() : $msgParamsOrGetter;
@@ -1797,9 +1784,8 @@ trait TaintednessBaseVisitor {
 		$combinedTaintInt = $lhsTaint->get();
 
 		$issues = $this->taintToIssuesAndSeverities( $lhsTaint, $combinedTaintInt );
-		$context = $this->overrideContext ?: $this->context;
 		foreach ( $issues as [ $issueType ] ) {
-			if ( $context->hasSuppressIssue( $this->code_base, $issueType ) ) {
+			if ( $this->context->hasSuppressIssue( $this->code_base, $issueType ) ) {
 				return true;
 			}
 		}
@@ -1808,7 +1794,6 @@ trait TaintednessBaseVisitor {
 		return SecurityCheckPlugin::$pluginInstance->isFalsePositive(
 			Taintedness::flagsAsExecToYesTaint( $combinedTaintInt ),
 			$msg,
-			// not using $this->overrideContext to be consistent with maybeEmitIssue()
 			$this->context,
 			$this->code_base
 		);
@@ -1847,6 +1832,13 @@ trait TaintednessBaseVisitor {
 		$taint = $this->getTaintOfFunction( $func );
 		$funcError = $this->getCausedByLinesForFunc( $func );
 
+		// Report the issues of a hook handler in the file of the handler (usually in an extension), not where
+		// the hook is run (usually in MW core). withFile() returns a clone, so withLineNumberStart() does not change
+		// the current context.
+		$hookHandlerContext = $isHookHandler
+			? $this->context->withFile( $func->getContext()->getFile() )
+				->withLineNumberStart( $func->getContext()->getLineNumberStart() )
+			: null;
 		$preserveArgumentsData = [];
 		foreach ( $args as $i => $argument ) {
 			if ( !( $argument instanceof Node ) ) {
@@ -1956,7 +1948,8 @@ trait TaintednessBaseVisitor {
 				$curArgTaintedness,
 				"Calling method {FUNCTIONLIKE}() in {FUNCTIONLIKE}" .
 				" that outputs using tainted argument {CODE}.{DETAILS}{DETAILS}",
-				$issueArgsGetter
+				$issueArgsGetter,
+				$hookHandlerContext
 			);
 
 			$preserveArgumentsData[$i] = [ $curArgTaintedness, MethodLinks::emptySingleton(), $baseArgError ];
