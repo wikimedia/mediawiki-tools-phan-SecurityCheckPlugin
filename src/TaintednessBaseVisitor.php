@@ -93,16 +93,16 @@ trait TaintednessBaseVisitor {
 	 * @param FunctionTaintedness $allNewTaint
 	 * @param MethodLinks|null $returnLinks NOTE: These are only used for preserved params, since for sink params
 	 * we're already adding a Taintedness with the expected EXEC bits.
-	 * @param int $role Role of the new caused-by lines with respect to $func, see CausedByStep::ROLE_*
+	 * @param int $role Role of the new caused-by line with respect to $func, see CausedByStep::ROLE_*
 	 * @param FunctionInterface|null $roleFunc Function that the role refers to, if it is not $func
 	 * @param int|null $roleArgIndex Index of the argument that the role refers to, if any
-	 * @param FunctionCausedByLines|null $inputs If given, the lines that give their value to the new lines of each
-	 * part, see {@see CausedByLines::withAddedLinesFrom}. If a part has inputs and no new taint, merge only the inputs.
+	 * @param FunctionCausedByLines|null $inputs If given, the lines that give their value to the new line of each
+	 * part, see {@see CausedByLines::withAddedLineFrom}. If a part has inputs and no new taint, merge only the inputs.
 	 * For the sink lines of a parameter, these are the sink lines of the parameter $roleArgIndex of $roleFunc, see
-	 * {@see CausedByLines::withAddedSinkLines}.
-	 * @param FunctionCausedByLines|null $precedingLines If given, the lines that the new sink lines of each parameter
-	 * lead to, for example the lines of the argument. These lines are shown before the new sink lines. They do not
-	 * give taintedness to the new sink lines. Only these lines are preceding lines of the new sink lines.
+	 * {@see CausedByLines::withAddedSinkLine}.
+	 * @param FunctionCausedByLines|null $precedingLines If given, the lines that the new sink line of each parameter
+	 * leads to, for example the lines of the argument. These lines are shown before the new sink line. They do not
+	 * give taintedness to the new sink line. Only these lines are preceding lines of the new sink line.
 	 */
 	private function maybeAddFuncError(
 		FunctionInterface $func,
@@ -119,11 +119,9 @@ trait TaintednessBaseVisitor {
 		// For a sink line that is an argument, the called function, whose sink lines are in $inputs.
 		$sinkCallee = $role === CausedByStep::ROLE_SINK && $roleArgIndex !== null ? $roleFunc : null;
 		$roleFunc ??= $func;
-		if ( $reason instanceof CausedByStep ) {
-			$newErrors = [ $reason ];
-		} else {
-			$newErrors = [ $this->getCausedByStep( $role, $reason, $roleFunc, $roleArgIndex ) ];
-		}
+		$newStep = $reason instanceof CausedByStep
+			? $reason
+			: $this->getCausedByStep( $role, $reason, $roleFunc, $roleArgIndex );
 
 		$hasReturnLinks = $returnLinks && !$returnLinks->isEmpty();
 		$safeTaint = Taintedness::safeSingleton();
@@ -142,9 +140,9 @@ trait TaintednessBaseVisitor {
 		foreach ( $sinkKeys as $key ) {
 			if ( $reason || $allNewTaint->canOverrideNonVariadicParam( $key ) ) {
 				$curTaint = $addedTaint->getParamSinkTaint( $key );
-				$newErr = $newErr->withAddedParamSinkLines(
+				$newErr = $newErr->withAddedParamSinkLine(
 					$key,
-					$newErrors,
+					$newStep,
 					$curTaint->has( SecurityCheckPlugin::ALL_EXEC_TAINT ) ? $curTaint->asExecToYesTaint() : $safeTaint,
 					$inputs?->getParamSinkLines( $key ),
 					$precedingLines?->getParamSinkLines( $key ),
@@ -159,9 +157,9 @@ trait TaintednessBaseVisitor {
 		) );
 		foreach ( $preservedKeys as $key ) {
 			if ( $reason || $allNewTaint->canOverrideNonVariadicParam( $key ) ) {
-				$newErr = $newErr->withAddedParamPreservedLines(
+				$newErr = $newErr->withAddedParamPreservedLine(
 					$key,
-					$newErrors,
+					$newStep,
 					$safeTaint,
 					$hasReturnLinks && $addedTaint->hasParamPreserve( $key )
 						? $returnLinks->asFilteredForFuncAndParam( $func, $key )
@@ -175,9 +173,9 @@ trait TaintednessBaseVisitor {
 			?? $precedingLines?->getVariadicParamIndex();
 		if ( $variadicIndex !== null && ( $reason || $allNewTaint->canOverrideVariadicParam() ) ) {
 			$sinkVariadic = $addedTaint->getVariadicParamSinkTaint();
-			$newErr = $newErr->withAddedVariadicParamSinkLines(
+			$newErr = $newErr->withAddedVariadicParamSinkLine(
 				$variadicIndex,
-				$newErrors,
+				$newStep,
 				$sinkVariadic && $sinkVariadic->has( SecurityCheckPlugin::ALL_EXEC_TAINT )
 					? $sinkVariadic->asExecToYesTaint()
 					: $safeTaint,
@@ -186,9 +184,9 @@ trait TaintednessBaseVisitor {
 				$sinkCallee,
 				$roleArgIndex
 			);
-			$newErr = $newErr->withAddedVariadicParamPreservedLines(
+			$newErr = $newErr->withAddedVariadicParamPreservedLine(
 				$variadicIndex,
-				$newErrors,
+				$newStep,
 				$safeTaint,
 				$hasReturnLinks && $addedTaint->getVariadicParamIndex() !== null
 					? $returnLinks->asFilteredForFuncAndParam( $func, $variadicIndex )
@@ -200,8 +198,8 @@ trait TaintednessBaseVisitor {
 		if ( $reason || $allNewTaint->canOverrideOverall() ) {
 			$curTaint = $addedTaint->getOverall();
 			// Note, the generic error shouldn't have any link
-			$newErr = $newErr->withAddedGenericLines(
-				$newErrors,
+			$newErr = $newErr->withAddedGenericLine(
+				$newStep,
 				$curTaint->has( SecurityCheckPlugin::ALL_TAINT ) ? $curTaint : $safeTaint,
 				null,
 				$inputs?->getGenericLines()
@@ -218,7 +216,7 @@ trait TaintednessBaseVisitor {
 	 * @param Taintedness $taintedness
 	 * @param MethodLinks|null $links
 	 * @param string|null $reason To override the caused by line
-	 * @param int $role Role of the new caused-by lines, see CausedByStep::ROLE_*
+	 * @param int $role Role of the new caused-by line, see CausedByStep::ROLE_*
 	 * @param FunctionInterface|null $func Function that the role refers to, if any
 	 * @param int|null $argIndex Index of the argument that the role refers to, if any
 	 */
@@ -232,22 +230,22 @@ trait TaintednessBaseVisitor {
 		?int $argIndex = null
 	): void {
 		assert( !$elem instanceof FunctionInterface, 'Should use addFuncTaintError' );
-		$newErrors = $this->getCausedByLinesToAdd( $taintedness, $links, $role, $reason, $func, $argIndex );
+		$newStep = $this->getCausedByStepToAdd( $taintedness, $links, $role, $reason, $func, $argIndex );
 		$curErr = self::getCausedByRaw( $elem ) ?? CausedByLines::emptySingleton();
-		self::setCausedByRaw( $elem, $curErr->withAddedLines( $newErrors, $taintedness, $links ) );
+		self::setCausedByRaw( $elem, $curErr->withAddedLine( $newStep, $taintedness, $links ) );
 	}
 
 	/**
 	 * @param Taintedness $taintedness
 	 * @param MethodLinks|null $links
-	 * @param int $role Role of the new caused-by lines, see CausedByStep::ROLE_*
+	 * @param int $role Role of the new caused-by line, see CausedByStep::ROLE_*
 	 * @param string|null $reason To override the caused by line
 	 * @param FunctionInterface|null $func Function that the role refers to, if any
 	 * @param int|null $argIndex Index of the argument that the role refers to, if any
 	 * @param int|null $refArgIndex For ROLE_PASS_BY_REF, index of the argument that is passed by reference
-	 * @return CausedByStep[]
+	 * @return CausedByStep|null The step to add, or null if no taint was added
 	 */
-	private function getCausedByLinesToAdd(
+	private function getCausedByStepToAdd(
 		Taintedness $taintedness,
 		?MethodLinks $links,
 		int $role,
@@ -255,18 +253,15 @@ trait TaintednessBaseVisitor {
 		?FunctionInterface $func = null,
 		?int $argIndex = null,
 		?int $refArgIndex = null
-	): array {
+	): ?CausedByStep {
 		if ( !$taintedness->has( SecurityCheckPlugin::ALL_TAINT ) && ( !$links || $links->isEmpty() ) ) {
 			// Don't add book-keeping if no actual taint was added.
-			return [];
+			return null;
 		}
 
-		if ( $reason !== null ) {
-			$newErrors = [ CausedByStep::newDescription( $reason ) ];
-		} else {
-			$newErrors = [ $this->getCausedByStep( $role, null, $func, $argIndex, $refArgIndex ) ];
-		}
-		return $newErrors;
+		return $reason !== null
+			? CausedByStep::newDescription( $reason )
+			: $this->getCausedByStep( $role, null, $func, $argIndex, $refArgIndex );
 	}
 
 	/**
@@ -1466,7 +1461,7 @@ trait TaintednessBaseVisitor {
 			$taintToPropagate = $presTaint->asTaintednessForArgument( $taintAdjusted );
 			$this->setTaintedness( $var, $taintToPropagate, false );
 
-			$newErrors = $this->getCausedByLinesToAdd(
+			$argStep = $this->getCausedByStepToAdd(
 				$taintToPropagate,
 				null,
 				CausedByStep::ROLE_ARGUMENT,
@@ -1476,7 +1471,7 @@ trait TaintednessBaseVisitor {
 			);
 			$adjustedCausedBy = ( self::getCausedByRaw( $var ) ?? CausedByLines::emptySingleton() )
 				->withTaintAddedToMethodArgLinks( $taintToPropagate, $method, $i, false );
-			$argCausedBy = $error->withAddedLines( $newErrors, $taintToPropagate );
+			$argCausedBy = $error->withAddedLine( $argStep, $taintToPropagate );
 			$newCausedBy = $adjustedCausedBy->withArgLinesBeforeParamEntryLines( $argCausedBy, $method, $i );
 			self::setCausedByRaw( $var, $newCausedBy );
 
@@ -1962,7 +1957,7 @@ trait TaintednessBaseVisitor {
 		$hardcodedPreservedTaint = $this->getHardcodedPreservedTaintForFunc( $func, $preserveArgumentsData, $args );
 		if ( $hardcodedPreservedTaint ) {
 			$callLinks = $hardcodedPreservedTaint->getMethodLinks();
-			$callLineCausedBy = $this->getCausedByLinesToAdd(
+			$callLine = $this->getCausedByStepToAdd(
 				Taintedness::safeSingleton(),
 				$callLinks,
 				CausedByStep::ROLE_CALL,
@@ -1970,7 +1965,7 @@ trait TaintednessBaseVisitor {
 				$func
 			);
 			$callError = $hardcodedPreservedTaint->getError()
-				->withAddedLines( $callLineCausedBy, Taintedness::safeSingleton(), $callLinks );
+				->withAddedLine( $callLine, Taintedness::safeSingleton(), $callLinks );
 			return new TaintednessWithError(
 				$hardcodedPreservedTaint->getTaintedness(),
 				$callError,
@@ -1993,7 +1988,7 @@ trait TaintednessBaseVisitor {
 				}
 				$preservedArgTaint = $parTaint->asTaintednessForArgument( $curArgTaintedness );
 				$curArgLinks = MethodLinks::emptySingleton();
-				$callLineCausedBy = $this->getCausedByLinesToAdd(
+				$callLine = $this->getCausedByStepToAdd(
 					Taintedness::safeSingleton(),
 					$curArgLinks,
 					CausedByStep::ROLE_CALL,
@@ -2003,7 +1998,7 @@ trait TaintednessBaseVisitor {
 				);
 				$curArgError = $funcError->getParamPreservedLines( $i )->asPreservedForParameter(
 					$baseArgError->asPreservedForArgument( $parTaint )
-						->withAddedLines( $callLineCausedBy, Taintedness::safeSingleton(), $curArgLinks ),
+						->withAddedLine( $callLine, Taintedness::safeSingleton(), $curArgLinks ),
 					$curArgTaintedness,
 					$curArgLinks,
 					$func,
@@ -2016,7 +2011,7 @@ trait TaintednessBaseVisitor {
 				// when unspecified or is unknown. So just pass the taint through, destroying the shape.
 				$preservedArgTaint = $curArgTaintedness->asCollapsed();
 				$curArgLinks = MethodLinks::emptySingleton();
-				$callLineCausedBy = $this->getCausedByLinesToAdd(
+				$callLine = $this->getCausedByStepToAdd(
 					Taintedness::safeSingleton(),
 					$curArgLinks,
 					CausedByStep::ROLE_CALL,
@@ -2026,7 +2021,7 @@ trait TaintednessBaseVisitor {
 				);
 				$curArgError = $funcError->getParamPreservedLines( $i )->asPreservedForParameter(
 					$baseArgError->asAllCollapsed()
-						->withAddedLines( $callLineCausedBy, Taintedness::safeSingleton(), $curArgLinks ),
+						->withAddedLine( $callLine, Taintedness::safeSingleton(), $curArgLinks ),
 					$curArgTaintedness,
 					$curArgLinks,
 					$func,
@@ -2289,7 +2284,7 @@ trait TaintednessBaseVisitor {
 			$linkedParameters = array_diff( $linkedParameters, [ $refArgIndex ] );
 			array_unshift( $linkedParameters, $refArgIndex );
 		} else {
-			$refCallLine = $this->getCausedByLinesToAdd(
+			$refCallLine = $this->getCausedByStepToAdd(
 				$refTaint,
 				null,
 				CausedByStep::ROLE_PASS_BY_REF,
@@ -2299,7 +2294,7 @@ trait TaintednessBaseVisitor {
 				$refArgIndex
 			);
 			// The lines of the callee give their value to the line of the call.
-			$addedError = $addedError->withAddedLinesFrom( $refError, $refCallLine, $refTaint );
+			$addedError = $addedError->withAddedLineFrom( $refError, $refCallLine, $refTaint );
 			$refErrorIsMerged = true;
 		}
 
@@ -2317,7 +2312,7 @@ trait TaintednessBaseVisitor {
 			$preservedTaint = $paramPreservedTaint->asTaintednessForArgument( $argTaint );
 			$newTaint = $preservedTaint->asMergedWith( $newTaint );
 			$curLineErrorTaint = $paramIdx === $refArgIndex ? $refTaint : $preservedTaint;
-			$curCallLine = $this->getCausedByLinesToAdd(
+			$curCallLine = $this->getCausedByStepToAdd(
 				$curLineErrorTaint,
 				null,
 				CausedByStep::ROLE_PASS_BY_REF,
@@ -2340,7 +2335,7 @@ trait TaintednessBaseVisitor {
 				);
 			} else {
 				$curAddedError = $refError->asPreservedForParameter(
-					$curArgError->withAddedLines( $curCallLine, $curLineErrorTaint ),
+					$curArgError->withAddedLine( $curCallLine, $curLineErrorTaint ),
 					$argTaint,
 					$argTaintFull->getMethodLinks(),
 					$func,

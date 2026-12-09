@@ -242,7 +242,7 @@ class MediaWikiSecurityCheckPlugin extends SecurityCheckPlugin {
 		$curErrorLines = $paramSinkError->toLinesArray();
 		assert( count( $curErrorLines ) === 1 && $curErrorLines[0]->isBuiltin() );
 		$adjustedError = CausedByLines::emptySingleton()
-			->withAddedLines( $curErrorLines, $adjustedTaint->asExecToYesTaint() );
+			->withAddedLine( $curErrorLines[0], $adjustedTaint->asExecToYesTaint() );
 
 		return [ $adjustedTaint, $adjustedError ];
 	}

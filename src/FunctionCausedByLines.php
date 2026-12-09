@@ -11,7 +11,7 @@ use Phan\Language\Element\FunctionInterface;
  * - Lines in (variadic)paramSinkLines are those inside a function that EXEC the arguments. These also have a
  *   Taintedness object associated, and no links. Their preceding lines are the lines that take the value of the
  *   parameter to the sink lines. These preceding lines have links to the parameter, or they are lines of a call that
- *   passes the parameter to another function (see {@see CausedByLines::withAddedSinkLines}).
+ *   passes the parameter to another function (see {@see CausedByLines::withAddedSinkLine}).
  * - Lines in (variadic)paramPreservedLines are responsible for putting a parameter inside the return value. These have
  *   a safe Taintedness associated, and usually non-empty links.
  */
@@ -49,19 +49,19 @@ class FunctionCausedByLines {
 	}
 
 	/**
-	 * @param CausedByStep[] $lines
+	 * @param CausedByStep $line
 	 * @param Taintedness $taint
 	 * @param ?MethodLinks $links
-	 * @param CausedByLines|null $inputs If given, the lines that give their value to $lines.
+	 * @param CausedByLines|null $inputs If given, the lines that give their value to $line.
 	 */
-	public function withAddedGenericLines(
-		array $lines,
+	public function withAddedGenericLine(
+		CausedByStep $line,
 		Taintedness $taint,
 		?MethodLinks $links = null,
 		?CausedByLines $inputs = null
 	): self {
 		$inputs ??= CausedByLines::emptySingleton();
-		$newLines = $this->genericLines->withAddedLinesFrom( $inputs, $lines, $taint, $links );
+		$newLines = $this->genericLines->withAddedLineFrom( $inputs, $line, $taint, $links );
 		if ( $newLines === $this->genericLines ) {
 			return $this;
 		}
@@ -78,19 +78,19 @@ class FunctionCausedByLines {
 
 	/**
 	 * @param int $param
-	 * @param CausedByStep[] $lines
+	 * @param CausedByStep $line
 	 * @param Taintedness $taint
-	 * @param CausedByLines|null $calleeLines If $lines are for an argument of a call, these are the sink lines of the
-	 *   parameter of the called function, see {@see CausedByLines::withAddedSinkLines}
-	 * @param CausedByLines|null $precedingLines If given, the lines before $lines in the flow, for example the lines
-	 *   of an argument. These lines are shown before $lines. They do not give taintedness to $lines. $lines do not
-	 *   lead to the current lines: they are other sinks of the parameter.
-	 * @param FunctionInterface|null $callee If $lines are an argument of a call, the called function
-	 * @param int|null $argIndex If $lines are an argument of a call, the index of the argument
+	 * @param CausedByLines|null $calleeLines If $line is for an argument of a call, these are the sink lines of the
+	 *   parameter of the called function, see {@see CausedByLines::withAddedSinkLine}
+	 * @param CausedByLines|null $precedingLines If given, the lines before $line in the flow, for example the lines
+	 *   of an argument. These lines are shown before $line. They do not give taintedness to $line. $line does not
+	 *   lead to the current lines: it is another sink of the parameter.
+	 * @param FunctionInterface|null $callee If $line is an argument of a call, the called function
+	 * @param int|null $argIndex If $line is an argument of a call, the index of the argument
 	 */
-	public function withAddedParamSinkLines(
+	public function withAddedParamSinkLine(
 		int $param,
-		array $lines,
+		CausedByStep $line,
 		Taintedness $taint,
 		?CausedByLines $calleeLines = null,
 		?CausedByLines $precedingLines = null,
@@ -99,7 +99,7 @@ class FunctionCausedByLines {
 	): self {
 		assert( $param !== $this->variadicParamIndex );
 		$curLines = $this->paramSinkLines[$param] ?? CausedByLines::emptySingleton();
-		$newLines = self::addSinkLines( $curLines, $lines, $taint, $calleeLines, $precedingLines, $callee, $argIndex );
+		$newLines = self::addSinkLine( $curLines, $line, $taint, $calleeLines, $precedingLines, $callee, $argIndex );
 		if ( $newLines === $curLines ) {
 			return $this;
 		}
@@ -108,18 +108,9 @@ class FunctionCausedByLines {
 		return $ret;
 	}
 
-	/**
-	 * @param CausedByLines $cur
-	 * @param CausedByStep[] $lines
-	 * @param Taintedness $taint
-	 * @param CausedByLines|null $calleeLines
-	 * @param CausedByLines|null $precedingLines
-	 * @param FunctionInterface|null $callee
-	 * @param int|null $argIndex
-	 */
-	private static function addSinkLines(
+	private static function addSinkLine(
 		CausedByLines $cur,
-		array $lines,
+		CausedByStep $line,
 		Taintedness $taint,
 		?CausedByLines $calleeLines,
 		?CausedByLines $precedingLines,
@@ -128,23 +119,23 @@ class FunctionCausedByLines {
 	): CausedByLines {
 		$precedingLines ??= CausedByLines::emptySingleton();
 		$calleeLines ??= CausedByLines::emptySingleton();
-		// Do not make $lines lead to the current roots. They are other sinks of the parameter, and their value does not
-		// go into $lines.
+		// Do not make $line lead to the current roots. They are other sinks of the parameter, and their value does not
+		// go into $line.
 		return $cur->asMergedWith(
-			$precedingLines->withAddedSinkLines( $lines, $taint, $calleeLines, $callee, $argIndex )
+			$precedingLines->withAddedSinkLine( $line, $taint, $calleeLines, $callee, $argIndex )
 		);
 	}
 
 	/**
 	 * @param int $param
-	 * @param CausedByStep[] $lines
+	 * @param CausedByStep $line
 	 * @param Taintedness $taint
 	 * @param ?MethodLinks $links
-	 * @param CausedByLines|null $inputs If given, the lines that give their value to $lines.
+	 * @param CausedByLines|null $inputs If given, the lines that give their value to $line.
 	 */
-	public function withAddedParamPreservedLines(
+	public function withAddedParamPreservedLine(
 		int $param,
-		array $lines,
+		CausedByStep $line,
 		Taintedness $taint,
 		?MethodLinks $links = null,
 		?CausedByLines $inputs = null
@@ -152,7 +143,7 @@ class FunctionCausedByLines {
 		assert( $param !== $this->variadicParamIndex );
 		$curLines = $this->paramPreservedLines[$param] ?? CausedByLines::emptySingleton();
 		$inputs ??= CausedByLines::emptySingleton();
-		$newLines = $curLines->withAddedLinesFrom( $inputs, $lines, $taint, $links );
+		$newLines = $curLines->withAddedLineFrom( $inputs, $line, $taint, $links );
 		if ( $newLines === $curLines ) {
 			return $this;
 		}
@@ -189,16 +180,16 @@ class FunctionCausedByLines {
 
 	/**
 	 * @param int $param
-	 * @param CausedByStep[] $lines
+	 * @param CausedByStep $line
 	 * @param Taintedness $taint
-	 * @param CausedByLines|null $calleeLines See {@see self::withAddedParamSinkLines}
-	 * @param CausedByLines|null $precedingLines See {@see self::withAddedParamSinkLines}
-	 * @param FunctionInterface|null $callee See {@see self::withAddedParamSinkLines}
-	 * @param int|null $argIndex See {@see self::withAddedParamSinkLines}
+	 * @param CausedByLines|null $calleeLines See {@see self::withAddedParamSinkLine}
+	 * @param CausedByLines|null $precedingLines See {@see self::withAddedParamSinkLine}
+	 * @param FunctionInterface|null $callee See {@see self::withAddedParamSinkLine}
+	 * @param int|null $argIndex See {@see self::withAddedParamSinkLine}
 	 */
-	public function withAddedVariadicParamSinkLines(
+	public function withAddedVariadicParamSinkLine(
 		int $param,
-		array $lines,
+		CausedByStep $line,
 		Taintedness $taint,
 		?CausedByLines $calleeLines = null,
 		?CausedByLines $precedingLines = null,
@@ -207,7 +198,7 @@ class FunctionCausedByLines {
 	): self {
 		assert( !isset( $this->paramSinkLines[$param] ) && !isset( $this->paramPreservedLines[$param] ) );
 		$curLines = $this->variadicParamSinkLines ?? CausedByLines::emptySingleton();
-		$newLines = self::addSinkLines( $curLines, $lines, $taint, $calleeLines, $precedingLines, $callee, $argIndex );
+		$newLines = self::addSinkLine( $curLines, $line, $taint, $calleeLines, $precedingLines, $callee, $argIndex );
 		if ( $newLines === $curLines ) {
 			return $this;
 		}
@@ -219,14 +210,14 @@ class FunctionCausedByLines {
 
 	/**
 	 * @param int $param
-	 * @param CausedByStep[] $lines
+	 * @param CausedByStep $line
 	 * @param Taintedness $taint
 	 * @param ?MethodLinks $links
-	 * @param CausedByLines|null $inputs If given, the lines that give their value to $lines.
+	 * @param CausedByLines|null $inputs If given, the lines that give their value to $line.
 	 */
-	public function withAddedVariadicParamPreservedLines(
+	public function withAddedVariadicParamPreservedLine(
 		int $param,
-		array $lines,
+		CausedByStep $line,
 		Taintedness $taint,
 		?MethodLinks $links = null,
 		?CausedByLines $inputs = null
@@ -234,7 +225,7 @@ class FunctionCausedByLines {
 		assert( !isset( $this->paramSinkLines[$param] ) && !isset( $this->paramPreservedLines[$param] ) );
 		$curLines = $this->variadicParamPreservedLines ?? CausedByLines::emptySingleton();
 		$inputs ??= CausedByLines::emptySingleton();
-		$newLines = $curLines->withAddedLinesFrom( $inputs, $lines, $taint, $links );
+		$newLines = $curLines->withAddedLineFrom( $inputs, $line, $taint, $links );
 		if ( $newLines === $curLines ) {
 			return $this;
 		}

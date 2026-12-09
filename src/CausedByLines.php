@@ -11,10 +11,10 @@ use Phan\Language\Element\FunctionInterface;
  * The lines are a graph: each node is a step, and there is only one node for each step in an object.
  *
  * In addition to nodes, each object stores a list of roots, which are the last steps of the flow; or in other words,
- * the steps nearest to the element (e.g. variable) that has these lines. When adding lines, the last new line becomes
- * the root, and the roots of the lines that give their value to the new lines (whose exact definition depends on the
- * public entry point used) become inputs of the new lines. In the sink lines of a parameter, the roots are the steps
- * where the value reaches the sink (see {@see self::withAddedSinkLines}).
+ * the steps nearest to the element (e.g. variable) that has these lines. When adding a new line, it becomes
+ * the root, and the roots of the lines that give their value to the new line (whose exact definition depends on the
+ * public entry point used) become its inputs. In the sink lines of a parameter, the roots are the steps
+ * where the value reaches the sink (see {@see self::withAddedSinkLine}).
  * For example, after `$a = $b;`, the root of the lines of `$a` is the assignment step. In `$a = $b . $c;`, the lines of
  * the RHS have two roots: the last steps of `$b` and `$c`. These roots then become the inputs of the assignment step.
  *
@@ -54,27 +54,26 @@ class CausedByLines {
 	}
 
 	/**
-	 * Adds the given lines to this object, after the current lines. The first new line gets the old roots as inputs,
-	 * and each other new line gets the new line before it as input. A given line can already have a node
-	 * in this object (for example, when the same code is analyzed again). This method does not make a second node for
-	 * it: the new entry is merged into the existing node, but its inputs and preceding lines do not change, and it does
-	 * not become a root. The next new line gets the roots as inputs, as if the line was not given. This prevents
-	 * cycles, because the existing node can already be an ancestor of the roots.
-	 * For example, with the roots R1 and R2 and the new lines A and B, the result is (in the order of the flow):
+	 * Adds $line to this object, after the current lines. $line gets the current roots as inputs, and becomes the only
+	 * root. $line can already have a node in this object (for example, when the same code is analyzed again). Then
+	 * this method does not make a second node for it: the new entry is merged into the existing node, but its inputs
+	 * and preceding lines do not change, nor do the roots. This prevents cycles, because the existing node
+	 * can already be an ancestor of the roots.
+	 * For example, with the roots R1 and R2 and the new line A, the result is (in the order of the flow):
 	 * ```
 	 *   R1 ─┐
-	 *       ├─> A ──> B
+	 *       ├─> A
 	 *   R2 ─┘
 	 * ```
-	 * Where B is now the (only) root.
-	 * For lines that get their value from other lines, use {@see self::withAddedLinesFrom}
+	 * Where A is now the (only) root.
+	 * For a line that gets its value from other lines, use {@see self::withAddedLineFrom}
 	 *
-	 * @param CausedByStep[] $lines
+	 * @param CausedByStep|null $line If null, nothing is added
 	 * @param Taintedness $taintedness
 	 * @param MethodLinks|null $links
 	 */
-	public function withAddedLines( array $lines, Taintedness $taintedness, ?MethodLinks $links = null ): self {
-		if ( !$lines ) {
+	public function withAddedLine( ?CausedByStep $line, Taintedness $taintedness, ?MethodLinks $links = null ): self {
+		if ( !$line ) {
 			return $this;
 		}
 
@@ -85,39 +84,38 @@ class CausedByLines {
 			return $this;
 		}
 
-		$ret = clone $this;
 		$entry = new CausedByEntry( $taintedness, $links );
-		foreach ( $lines as $line ) {
-			$id = $line->getID();
-			if ( isset( $ret->nodes[$id] ) ) {
-				$ret->nodes[$id] = $ret->nodes[$id]->asMergedWith( new CausedByNode( $line, null, $entry ) );
-			} elseif ( count( $ret->nodes ) < self::LINES_HARD_LIMIT ) {
-				$ret->nodes[$id] = new CausedByNode( $line, null, $entry, $ret->roots );
-				$ret->roots = [ $id ];
-			}
+		$id = $line->getID();
+		if ( isset( $this->nodes[$id] ) ) {
+			$ret = clone $this;
+			$ret->nodes[$id] = $ret->nodes[$id]->asMergedWith( new CausedByNode( $line, null, $entry ) );
+			return $ret;
 		}
-
+		if ( count( $this->nodes ) >= self::LINES_HARD_LIMIT ) {
+			return $this;
+		}
+		$ret = clone $this;
+		$ret->nodes[$id] = new CausedByNode( $line, null, $entry, $ret->roots );
+		$ret->roots = [ $id ];
 		return $ret;
 	}
 
 	/**
-	 * Used on the lines of an argument, to add the sink lines of a parameter after the current lines.
-	 * $calleeLines are the sink lines of the parameter $argIndex of $callee, when the given lines are an argument of a
-	 * call to $callee. They are empty if the value is passed to a sink that has no lines, like `echo`.
+	 * Used on the lines of an argument, to add a sink line of a parameter after the current lines.
+	 * $calleeLines are the sink lines of the parameter $argIndex of $callee, when $line is an argument of a call to
+	 * $callee. They are empty if the value is passed to a sink that has no lines, like `echo`.
 	 *
-	 * The returned object has all the nodes of $this and of $calleeLines, plus the given lines (unless the graph is
-	 * full or the given taintedness is safe), as follows:
+	 * The returned object has all the nodes of $this and of $calleeLines, plus $line (unless the graph is full, the
+	 * given taintedness is safe, or $line is null), as follows:
 	 *  - Preceding lines: the current roots (the last steps of the argument, near the call site) become preceding lines
-	 *    of the first given line, except for the roots that make a cycle. The last given line (or, if no line is added,
-	 *    the current roots) becomes a preceding line of each line where the value enters the callee.
-	 *  - Inputs: each given line after the first one gets the line before it as input, so they are shown in their order
-	 *    after the current lines.
+	 *    of $line, except for the roots that make a cycle. $line (or, if no line is added, the current roots) becomes
+	 *    a preceding line of each line where the value enters the callee.
 	 *  - Roots: the first of the following that isn't empty: 1) the roots of $calleeLines (i.e. the steps where the
-	 *    value reaches the sink), 2) the last given line, or 3) the current roots if no line is added. The roots that
-	 *    make a cycle stay roots, so that their lines are still shown.
+	 *    value reaches the sink), 2) $line, or 3) the current roots if no line is added. The roots that make a cycle
+	 *    stay roots, so that their lines are still shown.
 	 * This uses preceding lines, not inputs, because the lines of the argument do not give the taintedness of the sink
-	 * to the given lines. Also, a preceding line is shown only once, so the lines of an argument are shown only once
-	 * when more than one call has them.
+	 * to $line. Also, a preceding line is shown only once, so the lines of an argument are shown only once when more
+	 * than one call has them.
 	 *
 	 * For example, in:
 	 * ```
@@ -130,25 +128,25 @@ class CausedByLines {
 	 *     g( $a );
 	 *   }
 	 * ```
-	 * At `g( $a )` (which is itself the only given line), the current lines are the lines of `$a`, and $calleeLines are
-	 * the sink lines of `$x` in `g`: the root `echo $y;` and its preceding line `$y = $x;`. The line of the call
-	 * gets `$a = $p;` as preceding line, and it in turn becomes a preceding line of `$y = $x;`. The renderer will then
-	 * show the sink lines of `$p` as: `$a = $p;`, `g( $a )`, `$y = $x;`, `echo $y;`.
+	 * At `g( $a )` (which is $line), the current lines are the lines of `$a`, and $calleeLines are the sink lines of
+	 * `$x` in `g`: the root `echo $y;` and its preceding line `$y = $x;`. The line of the call gets `$a = $p;` as
+	 * preceding line, and it in turn becomes a preceding line of `$y = $x;`. The renderer will then show the sink lines
+	 * of `$p` as: `$a = $p;`, `g( $a )`, `$y = $x;`, `echo $y;`.
 	 *
-	 * @param CausedByStep[] $lines
+	 * @param CausedByStep|null $line If null, no line is added, but the callee lines are still linked
 	 * @param Taintedness $taintedness
 	 * @param CausedByLines $calleeLines
 	 * @param FunctionInterface|null $callee Must be given if $calleeLines is not empty
 	 * @param int|null $argIndex Must be given if $calleeLines is not empty
 	 */
-	public function withAddedSinkLines(
-		array $lines,
+	public function withAddedSinkLine(
+		?CausedByStep $line,
 		Taintedness $taintedness,
 		self $calleeLines,
 		?FunctionInterface $callee,
 		?int $argIndex
 	): self {
-		$callLines = $this->withAddedCallLines( $lines, $taintedness );
+		$callLines = $this->withAddedCallLine( $line, $taintedness );
 		if ( !$calleeLines->nodes ) {
 			return $callLines;
 		}
@@ -161,36 +159,24 @@ class CausedByLines {
 	}
 
 	/**
-	 * Add $lines after the current lines, which become their preceding lines. See {@see self::withAddedSinkLines}.
-	 *
-	 * @param CausedByStep[] $lines
-	 * @param Taintedness $taintedness
+	 * Add $line after the current lines, which become its preceding lines. See {@see self::withAddedSinkLine}.
 	 */
-	private function withAddedCallLines( array $lines, Taintedness $taintedness ): self {
-		if ( !$lines || $taintedness->isSafe() ) {
+	private function withAddedCallLine( ?CausedByStep $line, Taintedness $taintedness ): self {
+		if ( !$line || $taintedness->isSafe() ) {
 			return $this;
 		}
-		$lineIDs = array_map( static fn ( CausedByStep $line ): int => $line->getID(), $lines );
-		[ $validRoots, $cycleRoots ] = $this->splitRootsForCycles( $this->roots, $lineIDs );
-		$entry = new CausedByEntry( $taintedness, null );
-		// $lines go in the order of the flow, but newChain() takes them from the last step of the flow to the first,
-		// so reverse them.
-		$reversedLines = array_reverse( $lines );
-		$chain = self::newChain(
-			$reversedLines,
-			null,
-			// @phan-suppress-next-line PhanUnusedPublicNoOverrideMethodParameter
-			static fn ( CausedByStep $line ): CausedByEntry => $entry,
-			[],
-			$validRoots
-		);
-		$ret = $this->withoutRoots()->asMergedWith( $chain );
-		if ( self::isChainCut( $ret, $chain ) ) {
+		$id = $line->getID();
+		[ $validRoots, $cycleRoots ] = $this->splitRootsForCycles( $this->roots, $id );
+		$lineObj = self::newWithNode( $line, null, new CausedByEntry( $taintedness, null ), [], $validRoots );
+		$ret = $this->withoutRoots()->asMergedWith( $lineObj );
+		if ( !isset( $ret->nodes[$id] ) ) {
+			// The graph is full and the line wasn't added. Without the node of $line, no root leads to the current
+			// lines. So, keep the current lines with their own roots.
 			return $this;
 		}
 		if ( $cycleRoots ) {
-			// The roots that make a cycle are not linked to the given lines. Keep them as roots, so that their lines
-			// are still shown.
+			// The roots that make a cycle are not linked to $line. Keep them as roots, so that their lines are still
+			// shown.
 			$ret = clone $ret;
 			$ret->roots = array_values( array_unique( array_merge( $ret->roots, $cycleRoots ) ) );
 			$ret->removeRootsWithDescendantRoot();
@@ -199,28 +185,26 @@ class CausedByLines {
 	}
 
 	/**
-	 * Split $roots into the roots that can become preceding lines of the lines in $lineIDs, and the roots that already
-	 * have one of these lines as an ancestor in this graph.
-	 * A root of the second group is not made a preceding line of these lines, to avoid cycles (for example when the
+	 * Split $roots into the roots that can become preceding lines of the line with ID $lineID, and the roots that
+	 * already have this line as an ancestor in this graph.
+	 * A root of the second group is not made a preceding line of this line, to avoid cycles (for example when the
 	 * argument of a call already has the lines of an earlier call of the same function, see the causedby-call-cycle
 	 * test).
-	 * A root that is also in $lineIDs is in the second group only if another line in $lineIDs is its ancestor, or if
-	 * it is in a cycle.
+	 * If $lineID is itself one of $roots, it is in the second group only if it is in a cycle.
 	 *
 	 * @param list<int> $roots Must all be IDs of nodes in this object
-	 * @param list<int> $lineIDs
+	 * @param int $lineID
 	 * @return array{0:list<int>,1:list<int>} The roots that can be preceding lines, and the roots that make a cycle
 	 */
-	private function splitRootsForCycles( array $roots, array $lineIDs ): array {
+	private function splitRootsForCycles( array $roots, int $lineID ): array {
 		// A cycle is only possible if the line is already in the graph.
-		$lineIDs = array_intersect_key( array_fill_keys( $lineIDs, true ), $this->nodes );
-		if ( !$lineIDs ) {
+		if ( !isset( $this->nodes[$lineID] ) ) {
 			return [ $roots, [] ];
 		}
 		$validRoots = [];
 		$cycleRoots = [];
 		foreach ( $roots as $root ) {
-			if ( array_intersect_key( $this->getAncestorIDs( $root ), $lineIDs ) ) {
+			if ( isset( $this->getAncestorIDs( $root )[$lineID] ) ) {
 				$cycleRoots[] = $root;
 			} else {
 				$validRoots[] = $root;
@@ -231,76 +215,73 @@ class CausedByLines {
 
 	/**
 	 * Used when a step gets its value from other lines, for example in an assignment or in a return statement.
-	 * $inputs are the lines that give their value to the given lines (for example, the lines of the right-hand side
-	 * of an assignment). $lines go from the last step of the flow to the first.
+	 * $inputs are the lines that give their value to $line (for example, the lines of the right-hand side of an
+	 * assignment).
 	 *
-	 * The returned object has all the nodes of $this and of $inputs, plus the given lines (unless the graph is full or
-	 * the given taintedness and links are safe/empty), as follows:
-	 *  - Roots: the current roots, then the first given line. The roots of $inputs are no longer roots. A current
-	 *    root that is also in $inputs is no longer a root either, because the first given line leads to it. For
-	 *    example, in `return f();` inside the function f, the current roots would be an earlier return statements of f,
-	 *    and the lines of the call `f()` already contain them.
-	 *  - Inputs: each given line gets the next one as input, and the last given line gets the roots of $inputs.
+	 * The returned object has all the nodes of $this and of $inputs, plus $line (unless the graph is full, the given
+	 * taintedness and links are safe/empty, or $line is null), as follows:
+	 *  - Roots: the current roots, then $line. The roots of $inputs are no longer roots. A current root that is also
+	 *    in $inputs is no longer a root either, because $line leads to it. For example, in `return f();` inside the
+	 *    function f, the current roots would be an earlier return statements of f, and the lines of the call `f()`
+	 *    already contain them.
+	 *  - Inputs: $line gets the roots of $inputs.
 	 *  - Preceding lines: none.
-	 *  - Entries: the given lines get a "reverse" entry with $taintedness, so the taintedness comes before $inputs in
-	 *    the output, and a "forward" entry with the links in $links that they do not already have, so the links
-	 *    come after $inputs.
+	 *  - Entries: $line gets a "reverse" entry with $taintedness, so the taintedness comes before $inputs in the
+	 *    output, and a "forward" entry with the links in $links that it does not already have, so the links come
+	 *    after $inputs.
 	 *
-	 * If a given line already has a node in this object or in $inputs (e.g. when the same code is analyzed again),
-	 * this method does not make a second node for it: the new entry and inputs are merged into the existing node.
-	 * This method could create a cycle if a given line is already an ancestor of a root of $inputs.
+	 * If $line already has a node in this object or in $inputs (e.g. when the same code is analyzed again), this
+	 * method does not make a second node for it: the new entry and inputs are merged into the existing node.
+	 * This method could create a cycle if $line is already an ancestor of a root of $inputs.
 	 *
 	 * For example, with the current lines R (root) and A (its input), $inputs with roots I1 and I2, and the new
-	 * lines [ L1, L2 ], the result is (in the order of the flow):
+	 * line L, the result is (in the order of the flow):
 	 * ```
 	 *   I1 ─┐
-	 *       ├─> L2 ──> L1
+	 *       ├─> L
 	 *   I2 ─┘
 	 *   A ──> R
 	 * ```
-	 * Where R and L1 are the roots, in this order. The new lines do not lead to the current lines (A), because the
-	 * value of the new lines comes only from $inputs. For example, in `$a['y'] = $b;`, the current lines are the lines
-	 * of the other offsets of $a, and $inputs are the lines of $b. The "reverse" entries of L1 and L2 are shown in the
-	 * order of $lines (L1, L2, then the lines of $inputs), and their "forward" entries in the order of the flow (the
-	 * lines of $inputs, then L2, L1).
+	 * Where R and L are the roots, in this order. L does not lead to the current lines (A), because the value of L
+	 * comes only from $inputs. For example, in `$a['y'] = $b;`, the current lines are the lines of the other offsets
+	 * of $a, and $inputs are the lines of $b. The "reverse" entry of L is shown before the lines of $inputs, and its
+	 * "forward" entry after them.
 	 *
-	 * For lines that are added after the current lines, use {@see self::withAddedLines}.
+	 * For a line that is added after the current lines, use {@see self::withAddedLine}.
 	 *
 	 * @param CausedByLines $inputs
-	 * @param CausedByStep[] $lines
+	 * @param CausedByStep|null $line If null, only $inputs are merged
 	 * @param Taintedness $taintedness
 	 * @param MethodLinks|null $links
 	 */
-	public function withAddedLinesFrom(
+	public function withAddedLineFrom(
 		self $inputs,
-		array $lines,
+		?CausedByStep $line,
 		Taintedness $taintedness,
 		?MethodLinks $links = null
 	): self {
 		if ( $links && $links->isEmpty() ) {
 			$links = null;
 		}
-		// The code below makes the roots of $inputs inputs of the new lines. But if there are no new lines, the inputs
-		// would never be shown. So, keep their roots.
-		if ( !$lines || ( !$links && $taintedness->isSafe() ) ) {
+		// The code below makes the roots of $inputs inputs of $line. But if there is no new line, the inputs would
+		// never be shown. So, keep their roots.
+		if ( !$line || ( !$links && $taintedness->isSafe() ) ) {
 			return $this->asMergedWith( $inputs );
 		}
 
-		$getForwardEntry = $links
-			// @phan-suppress-next-line PhanUnreferencedClosure https://github.com/phan/phan/issues/4572
-			? fn ( CausedByStep $line ): ?CausedByEntry => $this->getNewLinksEntry( $line, $links, $inputs )
-			: null;
-		$chain = self::newChain(
-			$lines,
+		$lineObj = self::newWithNode(
+			$line,
 			$taintedness->isSafe() ? null : new CausedByEntry( $taintedness, null ),
-			$getForwardEntry,
+			$links ? $this->getNewLinksEntry( $line, $links, $inputs ) : null,
 			$inputs->roots,
 			[]
 		);
-		// The lines in $inputs are only inputs of the new lines, not roots. The merge also removes the current roots
-		// that the new lines lead to (via removeRootsWithDescendantRoot()).
-		$ret = $this->asMergedWith( $inputs->withoutRoots()->asMergedWith( $chain ) );
-		return self::isChainCut( $ret, $chain ) ? $this->asMergedWith( $inputs ) : $ret;
+		// The lines in $inputs are only inputs of $line, not roots. The merge also removes the current roots that $line
+		// leads to (via removeRootsWithDescendantRoot()).
+		$ret = $this->asMergedWith( $inputs->withoutRoots()->asMergedWith( $lineObj ) );
+		// If the graph is full and $line wasn't added, no root leads to the lines of $inputs. So, keep the lines of
+		// $inputs with their own roots.
+		return isset( $ret->nodes[$line->getID()] ) ? $ret : $this->asMergedWith( $inputs );
 	}
 
 	/**
@@ -325,70 +306,33 @@ class CausedByLines {
 	}
 
 	/**
-	 * Make a new object with a chain of nodes for $lines, which go from the last step of the flow to the first. The
-	 * first line is the root. Each line has the next one as input, and the last line has $inputs and the given
-	 * preceding lines.
-	 * A line that is more than once in $lines gets only one node, at its first position. The given lines are removed
-	 * from $inputs and $precedingLines, so that the chain has no cycles.
+	 * Make a new object with one node for $line, which is its root. The node gets $inputs and $precedingLines, without
+	 * the ID of $line, so that the node does not lead to itself.
 	 *
-	 * For example, with $lines = [ L1, L2, L3 ], $inputs = [ I1, I2 ] and $precedingLines = [ P ]:
-	 * ```
-	 *   Node         Inputs    Preceding lines
-	 *   L1 (root)    L2
-	 *   L2           L3
-	 *   L3           I1, I2    P
-	 * ```
-	 * The flow is: I1, I2 and P, in no defined order, then L3, then L2, then L1.
-	 *
-	 * @param non-empty-list<CausedByStep> $lines
-	 * @param CausedByEntry|null $reverseEntry The "reverse" entry of each node
-	 * @param Closure(CausedByStep):(CausedByEntry|null)|null $getForwardEntry Gives the "forward" entry of each node
+	 * @param CausedByStep $line
+	 * @param CausedByEntry|null $reverseEntry
+	 * @param CausedByEntry|null $forwardEntry
 	 * @param list<int> $inputs
 	 * @param list<int> $precedingLines
 	 */
-	private static function newChain(
-		array $lines,
+	private static function newWithNode(
+		CausedByStep $line,
 		?CausedByEntry $reverseEntry,
-		?Closure $getForwardEntry,
+		?CausedByEntry $forwardEntry,
 		array $inputs,
 		array $precedingLines
 	): self {
-		$uniqueLines = [];
-		foreach ( $lines as $line ) {
-			$uniqueLines[$line->getID()] ??= $line;
-		}
-		$lineIDs = array_keys( $uniqueLines );
-		$firstID = $lineIDs[0];
-
-		$chain = new self;
-		// Start from the end of the chain, which has $inputs as inputs and the preceding lines.
-		$curInputs = array_values( array_diff( $inputs, $lineIDs ) );
-		$curPrecedingLines = array_values( array_diff( $precedingLines, $lineIDs ) );
-		foreach ( array_reverse( $uniqueLines, true ) as $id => $line ) {
-			$chain->nodes[$id] = new CausedByNode(
-				$line,
-				$reverseEntry,
-				$getForwardEntry ? $getForwardEntry( $line ) : null,
-				$curInputs,
-				$curPrecedingLines
-			);
-			$curInputs = [ $id ];
-			$curPrecedingLines = [];
-		}
-		$chain->roots = [ $firstID ];
-		return $chain;
-	}
-
-	/**
-	 * Whether some nodes of $chain are missing from $merged, the result of merging $chain.
-	 *
-	 * This happens when the graph is full, because asMergedWith() doesn't add new nodes. A missing node breaks the
-	 * chain, so no root leads to the lines before the chain in the flow (its inputs and preceding lines), and they
-	 * aren't shown. So, when this returns true, the caller should not add $chain: instead, it should keep these
-	 * lines with their own roots, as if the chain did not exist.
-	 */
-	private static function isChainCut( self $merged, self $chain ): bool {
-		return (bool)array_diff_key( $chain->nodes, $merged->nodes );
+		$id = $line->getID();
+		$ret = new self;
+		$ret->nodes[$id] = new CausedByNode(
+			$line,
+			$reverseEntry,
+			$forwardEntry,
+			array_values( array_diff( $inputs, [ $id ] ) ),
+			array_values( array_diff( $precedingLines, [ $id ] ) )
+		);
+		$ret->roots = [ $id ];
+		return $ret;
 	}
 
 	/**
@@ -495,7 +439,7 @@ class CausedByLines {
 		foreach ( $entryIDs as $entryID ) {
 			// An argument line can make a cycle when the function is called again with an argument that has the
 			// lines of an earlier call.
-			$entryArgRoots = $ret->splitRootsForCycles( $argRoots, [ $entryID ] )[0];
+			$entryArgRoots = $ret->splitRootsForCycles( $argRoots, $entryID )[0];
 			$ret->nodes[$entryID] = $ret->nodes[$entryID]->withAddedPrecedingLines( $entryArgRoots );
 			$unusedArgRoots = array_diff( $unusedArgRoots, $entryArgRoots );
 		}
@@ -513,8 +457,8 @@ class CausedByLines {
 	 * the lines of the parameter at the end of the function, and they are mapped in the same way.
 	 * The differences are:
 	 *  - The lines of the argument do not become preceding lines of the entry lines. They stay as they are, with their
-	 *    roots, as the current lines of {@see self::withAddedLinesFrom}.
-	 *  - $callLines are added with $callTaint, and they get their value from the mapped lines.
+	 *    roots, as the current lines of {@see self::withAddedLineFrom}.
+	 *  - $callLine is added with $callTaint, and it gets its value from the mapped lines.
 	 * The lines are then shown in this order: the lines of the argument before the call, then the line of the call,
 	 * then the lines in the function body.
 	 *
@@ -528,11 +472,11 @@ class CausedByLines {
 	 *   echo $a;
 	 * ```
 	 * After `f( $a )`, the lines of `$a` are shown as: `$a = $_GET['a'];`, `f( $a )`, `$p = $p . $_GET['b'];`.
-	 * The caller gives $callLines only if the function adds taintedness of its own to the argument (here,
-	 * `$_GET['b']`). Without it, $callLines is empty, and the line of the call is not shown.
+	 * The caller gives $callLine only if the function adds taintedness of its own to the argument (here,
+	 * `$_GET['b']`). Without it, $callLine is null, and the line of the call is not shown.
 	 *
 	 * @param self $argLines Lines of the argument before the call
-	 * @param CausedByStep[] $callLines
+	 * @param CausedByStep|null $callLine
 	 * @param Taintedness $callTaint
 	 * @param Taintedness $argTaint
 	 * @param MethodLinks $argLinks
@@ -541,7 +485,7 @@ class CausedByLines {
 	 */
 	public function asPreservedForRefArgument(
 		self $argLines,
-		array $callLines,
+		?CausedByStep $callLine,
 		Taintedness $callTaint,
 		Taintedness $argTaint,
 		MethodLinks $argLinks,
@@ -550,7 +494,7 @@ class CausedByLines {
 	): self {
 		$paramLines = $this->getMappedForArgument( $argTaint, $argLinks, $func, $param );
 		// The lines of the call get their value from the lines of the parameter.
-		return $argLines->withAddedLinesFrom( $paramLines, $callLines, $callTaint );
+		return $argLines->withAddedLineFrom( $paramLines, $callLine, $callTaint );
 	}
 
 	/**
@@ -1016,7 +960,7 @@ class CausedByLines {
 
 	/**
 	 * If this object has the sink lines of a parameter, get the lines that the lines of an argument must come before,
-	 * at a call to the function (see {@see self::withAddedSinkLines}). In addition to the entry lines of the parameter
+	 * at a call to the function (see {@see self::withAddedSinkLine}). In addition to the entry lines of the parameter
 	 * (from {@link self::getParamEntryIDs}), these also include sink lines, which have no links. For example, with the
 	 * sink lines of `$x` in:
 	 * ```

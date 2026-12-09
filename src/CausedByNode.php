@@ -11,12 +11,12 @@ use Phan\Language\Element\FunctionInterface;
  * 2 - Optionally, a "reverse" entry that is shown before the inputs of the node (so that these lines come in the
  *     reverse order of the flow). It has the taintedness of the step: the taintedness of the value that the
  *     step gets from its inputs, or for a sink line, the taintedness of the sink. Lines that get their value from
- *     other lines ({@see CausedByLines::withAddedLinesFrom}) and sink lines always use this entry for their
+ *     other lines ({@see CausedByLines::withAddedLineFrom}) and sink lines always use this entry for their
  *     taintedness, also when they have no inputs.
  *     For example, the step of `$a = $b;` has a reverse entry, so it is shown before the lines of `$b`.
  * 3 - Optionally, a "forward" entry that is shown after the inputs of the node (so that these lines come in the order
  *     of the flow). It has the links of a line, and also the taintedness of a line that is added after the current
- *     lines ({@see CausedByLines::withAddedLines}).
+ *     lines ({@see CausedByLines::withAddedLine}).
  *     For example, in a function with a parameter `$p`, the step of `$a = $p;` has a forward entry with links to
  *     `$p`.
  * 4 - Zero or more inputs, that is, nodes whose value flows into the step (and that come before the step in the flow).

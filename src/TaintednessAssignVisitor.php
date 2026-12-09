@@ -268,7 +268,7 @@ class TaintednessAssignVisitor extends PluginAwareBaseAnalysisVisitor {
 			$this->mergeTaintDependencies( $globalVarObj, $newGlobalLinks, $overrideGlobalLinks );
 		}
 
-		$curLineCausedBy = $this->getCausedByLinesToAdd(
+		$curLine = $this->getCausedByStepToAdd(
 			$this->errorTaint,
 			$this->errorLinks,
 			CausedByStep::ROLE_ASSIGNMENT,
@@ -293,7 +293,7 @@ class TaintednessAssignVisitor extends PluginAwareBaseAnalysisVisitor {
 				: self::getCausedByRaw( $variableObj ) ?? CausedByLines::emptySingleton();
 		}
 		$newOverallError = $curError
-			->withAddedLinesFrom( $this->rightError, $curLineCausedBy, $this->errorTaint, $this->errorLinks );
+			->withAddedLineFrom( $this->rightError, $curLine, $this->errorTaint, $this->errorLinks );
 		self::setCausedByRaw( $variableObj, $newOverallError );
 
 		if ( $globalVarObj ) {
@@ -301,7 +301,7 @@ class TaintednessAssignVisitor extends PluginAwareBaseAnalysisVisitor {
 			// values in other functions, and the analysis does not know the order of the functions.
 			$curGlobalError = self::getCausedByRaw( $globalVarObj ) ?? CausedByLines::emptySingleton();
 			$newOverallGlobalError = $curGlobalError
-				->withAddedLinesFrom( $this->rightError, $curLineCausedBy, $this->errorTaint, $this->errorLinks );
+				->withAddedLineFrom( $this->rightError, $curLine, $this->errorTaint, $this->errorLinks );
 			self::setCausedByRaw( $globalVarObj, $newOverallGlobalError );
 		}
 	}
