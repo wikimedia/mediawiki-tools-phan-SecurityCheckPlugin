@@ -57,5 +57,5 @@ function testSwapArgs() {
 	$unsafe = $_GET['a'];
 	( new HookRunner() )->onSwapArgs( $safe, $unsafe );
 	echo $safe; // Now unsafe
-	echo $unsafe; // TODO: Now safe
+	echo $unsafe; // TODO: Now safe, but hook handlers don't override the argument, so it shows as caused by 57
 }

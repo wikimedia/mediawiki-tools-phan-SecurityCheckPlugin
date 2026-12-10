@@ -3,4 +3,4 @@ integration/hooks/test.php:19 SecurityCheck-DoubleEscaped Calling method \TestHo
 integration/hooks/test.php:37 SecurityCheck-XSS Echoing expression that was not html escaped (Caused by: integration/hooks/test.php +36 (argument #1 to Handlers::replaceRefArgWithUnsafe(), by reference); integration/hooks/test.php +11)
 integration/hooks/test.php:43 SecurityCheck-XSS Echoing expression that was not html escaped (Caused by: integration/hooks/test.php +41)
 integration/hooks/test.php:59 SecurityCheck-XSS Echoing expression that was not html escaped (Caused by: integration/hooks/test.php +57; integration/hooks/test.php +58 (argument #2 to Handlers::swapArgs(), written to argument #1); integration/hooks/test.php +23)
-integration/hooks/test.php:60 SecurityCheck-XSS Echoing expression that was not html escaped (Caused by: integration/hooks/test.php +57; integration/hooks/test.php +23)
+integration/hooks/test.php:60 SecurityCheck-XSS Echoing expression that was not html escaped (Caused by: integration/hooks/test.php +57)

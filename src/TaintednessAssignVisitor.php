@@ -114,9 +114,9 @@ class TaintednessAssignVisitor extends PluginAwareBaseAnalysisVisitor {
 				$this->context,
 				$this->rightTaint->getTaintednessForOffsetOrWhole( $key ),
 				$this->rightError->getForDim( $key ),
-				$this->rightLinks,
+				$this->rightLinks->getForDim( $key ),
 				$this->errorTaint->getTaintednessForOffsetOrWhole( $key ),
-				$this->errorLinks,
+				$this->errorLinks->getForDim( $key ),
 				// @phan-suppress-next-line PhanTypeMismatchArgumentNullable
 				$this->rhsIsArray ?? $this->rhsIsArrayGetter,
 				$this->dimDepth
