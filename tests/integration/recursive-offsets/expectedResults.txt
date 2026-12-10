@@ -1,0 +1,2 @@
+integration/recursive-offsets/test.php:8 SecurityCheckDebugTaintedness Method TwoCalls::implode has first param with taintedness: {Own: NONE; Elements: {UNKNOWN => {Own: *HTML; Elements: {0 => {Own: *HTML}; UNKNOWN => {Own: *HTML; Elements: {0 => {Own: *HTML}}}}}}}
+integration/recursive-offsets/test.php:43 SecurityCheckDebugTaintedness Method FiveCalls::implode has first param with taintedness: {Own: NONE; Elements: {UNKNOWN => {Own: *HTML; Elements: {0 => {Own: *HTML}; UNKNOWN => {Own: *HTML; Elements: {0 => {Own: *HTML}}}}}}}

@@ -1907,6 +1907,17 @@ trait TaintednessBaseVisitor {
 			// We are doing something like evilMethod( $arg ); where $arg is a parameter to the current function.
 			// So backpropagate that assigning to $arg can cause evilness.
 			if ( !$paramSinkTaint->isSafe() ) {
+				if (
+					$this->context->isInFunctionLikeScope() &&
+					$this->context->getFunctionLikeInScope( $this->code_base ) === $func
+				) {
+					// Recursive call. The argument can link to the same parameter at an offset, and then each analysis
+					// of this call would put the sink taint of the parameter at that offset again, resulting in
+					// unlimited nesting, see test recursive-offsets. Collapse the sink taint to stop at one level.
+					// Note this is just a simplistic check and only works for direct recursion (i.e. NOT A -> B -> A).
+					$paramSinkTaint = $paramSinkTaint->asCollapsed();
+					$paramSinkError = $paramSinkError->asAllCollapsed();
+				}
 				$this->backpropagateArgTaint( $argument, $paramSinkTaint, $paramSinkError, $func, $i );
 			}
 
