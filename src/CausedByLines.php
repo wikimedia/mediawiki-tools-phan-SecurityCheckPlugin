@@ -458,7 +458,8 @@ class CausedByLines {
 	 * The differences are:
 	 *  - The lines of the argument do not become preceding lines of the entry lines. They stay as they are, with their
 	 *    roots, as the current lines of {@see self::withAddedLineFrom}.
-	 *  - $callLine is added with $callTaint, and it gets its value from the mapped lines.
+	 *  - $callLine is added, and it gets its value from the mapped lines. Its taintedness is $callTaint, merged with
+	 *    the taintedness of the mapped lines that it gets its value from (i.e. the roots).
 	 * The lines are then shown in this order: the lines of the argument before the call, then the line of the call,
 	 * then the lines in the function body.
 	 *
@@ -472,12 +473,17 @@ class CausedByLines {
 	 *   echo $a;
 	 * ```
 	 * After `f( $a )`, the lines of `$a` are shown as: `$a = $_GET['a'];`, `f( $a )`, `$p = $p . $_GET['b'];`.
-	 * The caller gives $callLine only if the function adds taintedness of its own to the argument (here,
-	 * `$_GET['b']`). Without it, $callLine is null, and the line of the call is not shown.
+	 * $callTaint is the taintedness that the function adds of its own (here, from `$_GET['b']`). The taintedness of the
+	 * argument that the function keeps (here, the whole `$_GET['a']`) is added to the line of the call only through the
+	 * mapped lines. So, if a function preserves the argument taint only because it doesn't actually change the argument
+	 * (as an extreme example, if the function body is empty), or if it also removed the taintedness of the issue (e.g.
+	 * if it did `$p = htmlspecialchars( $p );` in a branch), then the call line isn't shown
+	 * If the line of the call has no taintedness, or if $callLine is null (i.e. the argument has no taintedness after
+	 * the call), then the call line isn't shown either.
 	 *
 	 * @param self $argLines Lines of the argument before the call
 	 * @param CausedByStep|null $callLine
-	 * @param Taintedness $callTaint
+	 * @param Taintedness $callTaint Taintedness that the function adds of its own
 	 * @param Taintedness $argTaint
 	 * @param MethodLinks $argLinks
 	 * @param FunctionInterface $func
@@ -493,8 +499,25 @@ class CausedByLines {
 		int $param
 	): self {
 		$paramLines = $this->getMappedForArgument( $argTaint, $argLinks, $func, $param );
+		$callTaint = $callTaint->asMergedWith( $paramLines->getRootsTaintedness() );
 		// The lines of the call get their value from the lines of the parameter.
 		return $argLines->withAddedLineFrom( $paramLines, $callLine, $callTaint );
+	}
+
+	/**
+	 * Returns the merged taintedness of all roots, from both entries (reverse and forward).
+	 */
+	private function getRootsTaintedness(): Taintedness {
+		$taint = Taintedness::safeSingleton();
+		foreach ( $this->roots as $id ) {
+			$node = $this->nodes[$id];
+			foreach ( [ $node->getReverseEntry(), $node->getForwardEntry() ] as $entry ) {
+				if ( $entry ) {
+					$taint = $taint->asMergedWith( $entry->taintedness );
+				}
+			}
+		}
+		return $taint;
 	}
 
 	/**

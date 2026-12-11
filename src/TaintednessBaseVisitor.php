@@ -2322,7 +2322,13 @@ trait TaintednessBaseVisitor {
 			$paramPreservedTaint = $refLinks->asPreservedTaintednessForFuncParam( $func, $paramIdx );
 			$preservedTaint = $paramPreservedTaint->asTaintednessForArgument( $argTaint );
 			$newTaint = $preservedTaint->asMergedWith( $newTaint );
-			$curLineErrorTaint = $paramIdx === $refArgIndex ? $refTaint : $preservedTaint;
+			// For the by-ref argument, the call line step should also be present if no taint is added, if some taint
+			// is still preserved. Use `$preservedTaint` instead of using `$refLinks` as an optimization, as the former
+			// avoids creating the step when the argument isn't tainted. Either way, the actual taint is determined
+			// later by asPreservedForRefArgument().
+			$curLineErrorTaint = $paramIdx === $refArgIndex
+				? $refTaint->asMergedWith( $preservedTaint )
+				: $preservedTaint;
 			$curCallLine = $this->getCausedByStepToAdd(
 				$curLineErrorTaint,
 				null,
@@ -2338,7 +2344,7 @@ trait TaintednessBaseVisitor {
 				$curAddedError = $refError->asPreservedForRefArgument(
 					$curArgError,
 					$curCallLine,
-					$curLineErrorTaint,
+					$refTaint,
 					$argTaint,
 					$argTaintFull->getMethodLinks(),
 					$func,
